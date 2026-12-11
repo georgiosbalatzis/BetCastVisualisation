@@ -5,6 +5,7 @@
 
 import {
   DATA_SOURCES,
+  DEFAULT_DATA_SOURCE_ID,
   normalizeBettingCSV,
   safeNumber,
 } from './bettingDataCore.mjs';
@@ -14,8 +15,6 @@ export { DATA_SOURCES, normalizeBettingCSV, safeNumber };
 // ===========================================================================
 // CORS + Fetch — FAST strategy
 // ===========================================================================
-
-const DEFAULT_DATA_SOURCE_ID = 'current';
 
 const resolveDataSource = (sourceId = DEFAULT_DATA_SOURCE_ID) =>
   DATA_SOURCES[sourceId] || DATA_SOURCES[DEFAULT_DATA_SOURCE_ID];
@@ -253,6 +252,13 @@ export const generateSampleData = () => {
 // ===========================================================================
 // Statistics (unchanged — all previous exports preserved)
 // ===========================================================================
+// Odds bands shared by the profit, expected-value and Kelly analyses
+const ODDS_RANGES = [
+  { min: 1.0, max: 1.5, label: '1.00-1.50' }, { min: 1.5, max: 2.0, label: '1.50-2.00' },
+  { min: 2.0, max: 2.5, label: '2.00-2.50' }, { min: 2.5, max: 3.0, label: '2.50-3.00' },
+  { min: 3.0, max: 4.0, label: '3.00-4.00' }, { min: 4.0, max: Infinity, label: '4.00+' },
+];
+
 export const calculateROI = (stake, pl) => stake === 0 ? 0 : (pl / stake) * 100;
 
 export const calculateWeeklySummary = (data) => {
@@ -297,12 +303,7 @@ export const calculateAvgOdds = (data) => {
 };
 
 export const calculateProfitByOddsRange = (data) => {
-  const gs = [
-    { min: 1.0, max: 1.5, label: '1.00-1.50' }, { min: 1.5, max: 2.0, label: '1.50-2.00' },
-    { min: 2.0, max: 2.5, label: '2.00-2.50' }, { min: 2.5, max: 3.0, label: '2.50-3.00' },
-    { min: 3.0, max: 4.0, label: '3.00-4.00' }, { min: 4.0, max: Infinity, label: '4.00+' },
-  ];
-  return gs.map((g) => {
+  return ODDS_RANGES.map((g) => {
     const ir = data.filter((b) => safeNumber(b.odds) >= g.min && safeNumber(b.odds) < g.max);
     const p = ir.reduce((s, b) => s + safeNumber(b.profitLoss), 0);
     return { range: g.label, profit: parseFloat(p.toFixed(2)), count: ir.length, winRate: parseFloat(((ir.length > 0 ? ir.filter((b) => b.result === 'Win').length / ir.length : 0) * 100).toFixed(1)) };
@@ -310,12 +311,7 @@ export const calculateProfitByOddsRange = (data) => {
 };
 
 export const calculateEVByOddsRange = (data) => {
-  const gs = [
-    { min: 1.0, max: 1.5, label: '1.00-1.50' }, { min: 1.5, max: 2.0, label: '1.50-2.00' },
-    { min: 2.0, max: 2.5, label: '2.00-2.50' }, { min: 2.5, max: 3.0, label: '2.50-3.00' },
-    { min: 3.0, max: 4.0, label: '3.00-4.00' }, { min: 4.0, max: Infinity, label: '4.00+' },
-  ];
-  return gs.map((g) => {
+  return ODDS_RANGES.map((g) => {
     const ir = data.filter((b) => safeNumber(b.odds) >= g.min && safeNumber(b.odds) < g.max);
     if (!ir.length) return null;
     const ao = ir.reduce((s, b) => s + safeNumber(b.odds), 0) / ir.length;
@@ -340,12 +336,7 @@ export const addRollingAverage = (budgetData, window = 5) =>
   });
 
 export const calculateKelly = (data, currentBudget) => {
-  const gs = [
-    { min: 1.0, max: 1.5, label: '1.00-1.50' }, { min: 1.5, max: 2.0, label: '1.50-2.00' },
-    { min: 2.0, max: 2.5, label: '2.00-2.50' }, { min: 2.5, max: 3.0, label: '2.50-3.00' },
-    { min: 3.0, max: 4.0, label: '3.00-4.00' }, { min: 4.0, max: Infinity, label: '4.00+' },
-  ];
-  return gs.map((g) => {
+  return ODDS_RANGES.map((g) => {
     const ir = data.filter((b) => safeNumber(b.odds) >= g.min && safeNumber(b.odds) < g.max);
     if (ir.length < 3) return null; // lowered min sample since you have few bets
     const avgOdds = ir.reduce((s, b) => s + safeNumber(b.odds), 0) / ir.length;

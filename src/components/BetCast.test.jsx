@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import BetCast from './BetCast';
 import { ThemeProvider } from '../context/ThemeContext';
 import { fetchBettingData } from '../services/googleSheetService';
@@ -100,6 +100,17 @@ test('compare week choices are limited to the selected period', async () => {
   await screen.findByLabelText('Εβδομάδα A');
   expect(weekChoices('Εβδομάδα A')).toEqual(['Εβδ. A', '3', '4']);
   expect(weekChoices('Εβδομάδα B')).toEqual(['Εβδ. B', '3', '4']);
+});
+
+test('article loading state already shows the scope wording of the loaded article', async () => {
+  window.history.replaceState(null, '', '/?embed=1&presentation=article&viz=weeklyROI&from=3&week=4');
+  let resolve;
+  fetchBettingData.mockImplementation(() => new Promise((done) => { resolve = done; }));
+  render(<ThemeProvider><BetCast embedded articlePresentation /></ThemeProvider>);
+  expect(screen.getByText('Φέτος · Από εβδ. 3 · Εβδ. 4')).toBeInTheDocument();
+  await act(async () => resolve([{ id: 1, week: 4, betNumber: 1, betType: 'A', company: 'bwin', odds: 2, stake: 10, result: 'Win', profitLoss: 10, cumulativeBudget: 110 }]));
+  expect(await screen.findByRole('heading', { name: 'Εβδομ. ROI' })).toBeInTheDocument();
+  expect(screen.getByText('Φέτος · Από εβδ. 3 · Εβδ. 4')).toBeInTheDocument();
 });
 
 test('article presentation keeps the same compact shell for errors and empty selections', async () => {

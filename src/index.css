@@ -1,5 +1,0 @@
-/* Base font import — kept separate from App.css for CRA convention.
-   All resets, theming, and component styles live in App.css. */
-body {
-  margin: 0;
-}

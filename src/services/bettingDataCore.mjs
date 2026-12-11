@@ -27,14 +27,18 @@ const COLUMN_MAP = {
   'Cumulative Budget': 'cumulativeBudget',
 };
 
+// The one bookmaker alias list (the dashboard's logo lookup uses normaliseCompany too).
 const COMPANY_ALIASES = {
   stoiximan: 'stoiximan',
+  stoximan: 'stoiximan',
   interwetten: 'interwetten',
   intervetten: 'interwetten',
   bwin: 'bwin',
   bet365: 'bet365',
   novibet: 'novibet',
 };
+
+export const DEFAULT_DATA_SOURCE_ID = 'current';
 
 export const DATA_SOURCES = {
   current: {
@@ -63,7 +67,8 @@ export const safeNumber = (value) => {
   return Number.isNaN(number) ? 0 : number;
 };
 
-const normaliseCompany = (raw) => {
+/** Bookmaker key for a known bookmaker (spelling and spacing ignored), else the trimmed name. */
+export const normaliseCompany = (raw) => {
   if (raw == null) return '';
   const trimmed = String(raw).trim();
   if (!trimmed) return '';
@@ -171,7 +176,7 @@ const optionalPositiveInteger = (value, key) => {
 export const normalizeTableSelection = (selection = {}) => {
   const normalized = {
     viz: selection.viz || 'dataTable',
-    season: selection.season || 'current',
+    season: selection.season || DEFAULT_DATA_SOURCE_ID,
     from: optionalPositiveInteger(selection.from, 'from'),
     to: optionalPositiveInteger(selection.to, 'to'),
     week: optionalPositiveInteger(selection.week, 'week'),

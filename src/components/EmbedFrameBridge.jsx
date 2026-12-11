@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
+import { ARTICLE_ORIGINS } from '../embed';
 
-const ARTICLE_ORIGINS = new Set(['https://f1-stories.gr', 'https://www.f1-stories.gr']);
 const RESIZE_EVENT = 'betcast:resize';
 const MEASURE_EVENT = 'betcast:measure';
 

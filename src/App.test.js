@@ -149,6 +149,13 @@ test('theme toggle writes only the shared F1Stories key and preserves URL state'
   expect(window.location.search).toBe('?theme=light&from=2&to=4&viz=dataTable');
 });
 
+test.each(['2', '', 'maybe'])('only 1/true/yes/on switch embed mode on in a top-level window (?embed=%s is not embedded)', async (value) => {
+  window.history.replaceState(null, '', `/?embed=${value}`);
+  render(<App />);
+  expect(await screen.findByTestId('betcast')).toHaveAttribute('data-embedded', 'false');
+  expect(screen.getByRole('banner')).toBeInTheDocument();
+});
+
 test('hides both global components in embed mode', async () => {
   window.history.replaceState(null, '', '/?embed=1');
   render(<App />);
