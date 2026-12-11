@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Profiler } from 'react';
 import { act, render, waitFor } from '@testing-library/react';
 import { ResponsiveContainer } from 'recharts';
 import BetCast from './BetCast';
@@ -13,6 +13,12 @@ const CSV = [
 ].join('\n');
 const flush = async () => { for (let i = 0; i < 50; i += 1) await Promise.resolve(); };
 
+const mountCountingCommits = () => {
+  const onRender = jest.fn();
+  render(<Profiler id="dashboard" onRender={onRender}><ThemeProvider><BetCast /></ThemeProvider></Profiler>);
+  return onRender;
+};
+
 beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
@@ -22,6 +28,14 @@ beforeEach(() => {
 afterEach(() => {
   delete global.fetch;
   jest.restoreAllMocks();
+});
+
+test('mounting reads the URL state in the first render, with no follow-up render', () => {
+  global.fetch = jest.fn(() => new Promise(() => {})); // own season: this request never settles
+  window.history.replaceState(null, '', '/?viz=compareWeeks&season=lastYear&cmpA=2&cmpB=3');
+  const onRender = mountCountingCommits();
+  expect(onRender).toHaveBeenCalledTimes(1);
+  expect(window.location.search).toBe('?viz=compareWeeks&season=lastYear&cmpA=2&cmpB=3');
 });
 
 // React may call BetCast once more before it bails out on unchanged state; what matters is that

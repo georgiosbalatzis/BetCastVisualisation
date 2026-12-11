@@ -1,4 +1,4 @@
-import { VIZ_OPTIONS, getNumericParam, normaliseDataSourceId, parseLoadingMetadata } from './loadingMetadata';
+import { VIZ_OPTIONS, normaliseDataSourceId, parseLoadingMetadata } from './loadingMetadata';
 import LoadingDashboard from './LoadingDashboard';
 import React, { useState, useEffect, useCallback, useMemo, useRef, startTransition } from 'react';
 import {
@@ -181,11 +181,11 @@ const BettingVisualizations = ({ embedded = false, articlePresentation = false }
   const [initialMetadata] = useState(() => parseLoadingMetadata(typeof window === 'undefined' ? '' : window.location.search));
   const [selectedViz, setSelectedViz] = useState(initialMetadata.selectedViz);
   const [dataSource, setDataSource] = useState(initialMetadata.dataSource);
-  const [presentation, setPresentation] = useState(() => {
+  const [presentation] = useState(() => {
     if (typeof window === 'undefined') return 'dashboard';
     return new URLSearchParams(window.location.search).get('presentation') === 'article' ? 'article' : 'dashboard';
   });
-  const [themeMode, setThemeMode] = useState(() => {
+  const [themeMode] = useState(() => {
     if (typeof window === 'undefined') return '';
     return new URLSearchParams(window.location.search).get('theme') || '';
   });
@@ -198,12 +198,11 @@ const BettingVisualizations = ({ embedded = false, articlePresentation = false }
   const [tablePage, setTablePage] = useState(0);
   const [lastFetched, setLastFetched] = useState(null);
   const [fullscreen, setFullscreen] = useState(false); // #9
-  const [cmpWeekA, setCmpWeekA] = useState(null); // #11
-  const [cmpWeekB, setCmpWeekB] = useState(null);
+  const [cmpWeekA, setCmpWeekA] = useState(initialMetadata.cmpWeekA); // #11
+  const [cmpWeekB, setCmpWeekB] = useState(initialMetadata.cmpWeekB);
   const [shareFeedback, setShareFeedback] = useState('');
 
   const chartRef = useRef(null); // #8 scroll target
-  const [urlStateInitialized, setUrlStateInitialized] = useState(false);
   const touchStartX = useRef(null); // #10 swipe
 
   const { isDark: isDarkMode } = useTheme();
@@ -295,19 +294,8 @@ const BettingVisualizations = ({ embedded = false, articlePresentation = false }
     };
   }, [refreshData]);
 
-  // #2 — URL deep-linking: read on mount
+  // #2 — URL deep-linking: state is read from the URL in the first render; write on state change
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    setPresentation(params.get('presentation') === 'article' ? 'article' : 'dashboard');
-    setThemeMode(params.get('theme') || '');
-    setCmpWeekA(getNumericParam(params, 'cmpA'));
-    setCmpWeekB(getNumericParam(params, 'cmpB'));
-    setUrlStateInitialized(true);
-  }, []);
-
-  // #2 — URL deep-linking: write on state change
-  useEffect(() => {
-    if (!urlStateInitialized) return;
     const params = new URLSearchParams();
     if (selectedViz !== 'budget') params.set('viz', selectedViz);
     if (dataSource !== DEFAULT_DATA_SOURCE) params.set(DATA_SOURCE_PARAM, dataSource);
@@ -323,7 +311,7 @@ const BettingVisualizations = ({ embedded = false, articlePresentation = false }
     }
     const queryString = params.toString();
     window.history.replaceState(null, '', `${window.location.pathname}${queryString ? `?${queryString}` : ''}`);
-  }, [selectedViz, dataSource, weekFrom, weekTo, highlightedWeek, cmpWeekA, cmpWeekB, embedded, isArticlePresentation, themeMode, urlStateInitialized, isDarkMode]);
+  }, [selectedViz, dataSource, weekFrom, weekTo, highlightedWeek, cmpWeekA, cmpWeekB, embedded, isArticlePresentation, themeMode, isDarkMode]);
 
   useEffect(() => {
     if (!shareFeedback) return undefined;
