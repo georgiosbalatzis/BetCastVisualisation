@@ -1,5 +1,5 @@
 import React, { Profiler } from 'react';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ResponsiveContainer } from 'recharts';
 import BetCast from './BetCast';
 import { ThemeProvider } from '../context/ThemeContext';
@@ -52,4 +52,22 @@ test('a refresh that finds the cached rows unchanged does not re-render the char
   });
   expect(global.fetch).toHaveBeenCalledTimes(1);
   expect(ResponsiveContainer).not.toHaveBeenCalled();
+});
+
+test('an update that only concerns the page around the chart (share feedback) does not re-render the chart', async () => {
+  window.history.replaceState(null, '', '/');
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: jest.fn(() => Promise.resolve()) } });
+  try {
+    render(<ThemeProvider><BetCast /></ThemeProvider>);
+    await waitFor(() => expect(ResponsiveContainer).toHaveBeenCalled()); // charts render only with data
+    await act(flush);
+    ResponsiveContainer.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Link' }));
+    expect(await screen.findByText('Το link αντιγράφηκε.')).toBeInTheDocument();
+    expect(ResponsiveContainer).not.toHaveBeenCalled();
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+    else delete navigator.clipboard;
+  }
 });

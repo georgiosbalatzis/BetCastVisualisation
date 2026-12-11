@@ -1,6 +1,6 @@
 import { VIZ_OPTIONS, normaliseDataSourceId, parseLoadingMetadata } from './loadingMetadata';
 import LoadingDashboard from './LoadingDashboard';
-import React, { useState, useEffect, useCallback, useMemo, useRef, startTransition } from 'react';
+import React, { memo, useState, useEffect, useCallback, useMemo, useRef, startTransition } from 'react';
 import {
   Line, Bar, PieChart, Pie, Cell, Sector, ReferenceDot, ReferenceLine,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend,
@@ -107,7 +107,6 @@ const exportCSV = (data, fn = 'betcast_export.csv') => { const h = ['#', 'Εβδ
 
 // Viz options
 
-
 const TABLE_COLS = [
   { key: 'id', label: '#', align: 'center' }, { key: 'week', label: 'Εβδ.', align: 'center' },
   { key: 'betNumber', label: 'Στ.', align: 'center' },
@@ -125,8 +124,6 @@ const EMBED_MIN_HEIGHT = 960;
 const EMBED_TITLE = 'BetCast F1 Stories';
 const DEFAULT_DATA_SOURCE = 'current';
 const DATA_SOURCE_OPTIONS = Object.values(DATA_SOURCES);
-
-
 
 const buildShareUrl = ({ selectedViz, dataSource, weekFrom, weekTo, highlightedWeek, cmpWeekA, cmpWeekB, embedded = false, articlePresentation = false, themeMode = '', isDarkMode = true }) => {
   if (typeof window === 'undefined') return '';
@@ -173,6 +170,159 @@ const copyText = async (text) => {
   }
 };
 
+const C = CHART_COLORS;
+
+// Win/loss pie: the hovered slice, enlarged, with its share and count
+const renderActiveShape = ({ cx, cy, innerRadius, outerRadius, startAngle, endAngle, fill, payload, percent }) => (
+  <g>
+    <Sector cx={cx} cy={cy} innerRadius={innerRadius} outerRadius={outerRadius + 3} startAngle={startAngle} endAngle={endAngle} fill={fill} />
+    <text x={cx} y={cy - 10} textAnchor="middle" fill={C.labelColor} fontSize={24}>{(percent * 100).toFixed(1)}%</text>
+    <text x={cx} y={cy + 15} textAnchor="middle" fill={C.detailColor} fontSize={12}>{payload.name} · {payload.value}</text>
+  </g>
+);
+
+// Views: one memoized component per analysis, so dashboard updates that do not change a view's
+// inputs (share feedback, last-updated time, other views' state) skip re-rendering its chart.
+const BudgetChart = memo(function BudgetChart({ budgetData, milestones, reduceMotion }) {
+  return (<div className="card mb-section"><h3 className="card-chart-title">Εξέλιξη Budget</h3><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={budgetData} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}><defs><linearGradient id="gB" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={C.budgetLine} stopOpacity={0.8} /><stop offset="95%" stopColor={C.budgetLine} stopOpacity={0.05} /></linearGradient></defs><XAxis minTickGap={26} tickLine={false} dataKey="id" interval="preserveStartEnd" /><YAxis width={56} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}€`} /><CartesianGrid strokeDasharray="2 4" vertical={false} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} content={<BudgetTT />} /><Legend iconType="plainline" iconSize={14} wrapperStyle={{ fontSize: 12, paddingTop: 12 }} /><Area type="monotone" dataKey="value" name="Budget" stroke={C.budgetLine} strokeWidth={2} fillOpacity={0.07} fill={C.budgetLine} isAnimationActive={!reduceMotion} animationDuration={800} /><Line isAnimationActive={!reduceMotion} type="monotone" dataKey="rollingAvg" name="Μ.Ο. 5 στοιχημάτων" stroke={C.rolling} strokeWidth={2} strokeDasharray="4 2" dot={false} connectNulls={false} /><Line isAnimationActive={!reduceMotion} dataKey={() => 100} name="Αρχικό ποσό" stroke={C.darkGray} strokeDasharray="5 5" dot={false} />{milestones.high && <ReferenceDot x={milestones.high.id} y={milestones.high.value} r={5} fill={C.milestone} stroke="none" />}{milestones.low && <ReferenceDot x={milestones.low.id} y={milestones.low.value} r={5} fill={C.lose} stroke="none" />}</ComposedChart></ResponsiveContainer></div></div>);
+});
+
+const WeeklyProfitChart = memo(function WeeklyProfitChart({ wkProfitData, highlightedWeek, handleChartWeekClick, reduceMotion }) {
+  return (<div className="card mb-section"><h3 className="card-chart-title">Κέρδη/Ζημίες ανά Εβδομάδα</h3><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={wkProfitData} onClick={(e) => e?.activePayload?.[0]?.payload?.weekNum && handleChartWeekClick(e.activePayload[0].payload.weekNum)}><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis minTickGap={26} tickLine={false} dataKey="week" /><YAxis width={56} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}€`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} content={<WeeklyTT />} /><Legend content={<WeeklyProfitLegend />} wrapperStyle={{ fontSize: 12, paddingTop: 12 }} /><Bar dataKey="profit" name="Κέρδος/Ζημία" radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion}>{wkProfitData.map((e, i) => <Cell key={i} fill={e.profit >= 0 ? C.profit : C.loss} fillOpacity={highlightedWeek != null && highlightedWeek !== e.weekNum ? 0.3 : 0.8} />)}</Bar><Line isAnimationActive={!reduceMotion} type="monotone" dataKey="budget" name="Budget" stroke={C.referenceLine} dot={{ r: 3 }} strokeWidth={2} /></ComposedChart></ResponsiveContainer></div></div>);
+});
+
+const WinLossChart = memo(function WinLossChart({ wlData, avgOdds, reduceMotion }) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const onPieEnter = useCallback((_, i) => setActiveIndex(i), []);
+  return (<div className="card mb-section win-loss-card"><h3 className="card-chart-title">Νίκες/Ήττες</h3><div className="win-loss-layout"><div className="win-loss-chart"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie activeIndex={activeIndex} activeShape={renderActiveShape} data={wlData} cx="50%" cy="50%" innerRadius={64} outerRadius={92} dataKey="value" onMouseEnter={onPieEnter} isAnimationActive={!reduceMotion}>{wlData.map((_, i) => <Cell key={i} fill={i === 0 ? C.win : C.lose} />)}</Pie><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} formatter={(value) => [value, 'Στοιχήματα']} /><Legend iconType="plainline" iconSize={14} wrapperStyle={{ fontSize: 12, paddingTop: 8 }} /></PieChart></ResponsiveContainer></div><div className="win-loss-stats"><span className="streak-badge streak-badge--win">Μ.Ο. απόδοση νικών: {avgOdds.avgWinOdds}</span><span className="streak-badge streak-badge--loss">Μ.Ο. απόδοση ηττών: {avgOdds.avgLossOdds}</span></div></div></div>);
+});
+
+const OddsDistributionChart = memo(function OddsDistributionChart({ oddsDist, reduceMotion }) {
+  return (<div className="card mb-section"><h3 className="card-chart-title">Κατανομή Αποδόσεων</h3><p className="chart-scroll-hint">↔ Κύλιση για όλα τα εύρη</p><div className="chart-scroll"><div className="chart-scroll__inner"><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><BarChart data={oddsDist} margin={{ top: 10, right: 30, left: 0, bottom: 18 }}><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis interval={0} tickLine={false} dataKey="range" tick={<CompactRangeTick />} height={42} /><YAxis width={48} tickLine={false} axisLine={false} label={{ value: 'Στοιχήματα', angle: -90, position: 'insideLeft' }} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} formatter={(value, name) => [value, name === 'Σύνολο' ? 'Σύνολο' : 'Νίκες']} /><Legend iconType="plainline" iconSize={14} wrapperStyle={{ fontSize: 12, paddingTop: 12 }} /><Bar dataKey="count" name="Σύνολο" fill={C.neutral} fillOpacity={0.6} radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion} /><Bar dataKey="winCount" name="Νίκες" fill={C.win} radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion} /></BarChart></ResponsiveContainer></div></div></div></div>);
+});
+
+const ProfitByOddsChart = memo(function ProfitByOddsChart({ profitByOdds, reduceMotion }) {
+  return (<div className="card mb-section"><h3 className="card-chart-title">Κέρδος/Ζημία ανά απόδοση</h3><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><BarChart data={profitByOdds}><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis interval={0} tickLine={false} dataKey="range" tick={<CompactRangeTick />} height={42} /><YAxis width={56} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}€`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} formatter={formatChartMetric} /><Bar dataKey="profit" name="Κέρδος/Ζημία" radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion}>{profitByOdds.map((e, i) => <Cell key={i} fill={e.profit >= 0 ? C.profit : C.loss} />)}</Bar></BarChart></ResponsiveContainer></div></div>);
+});
+
+const ExpectedValueChart = memo(function ExpectedValueChart({ evData, reduceMotion }) {
+  return (<div className="card mb-section"><h3 className="card-chart-title">Αναμενόμενη αξία</h3><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><BarChart data={evData}><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis interval={0} tickLine={false} dataKey="range" tick={<CompactRangeTick />} height={42} /><YAxis width={48} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} formatter={(v) => [`${v}%`]} /><Legend iconType="plainline" iconSize={14} wrapperStyle={{ fontSize: 12, paddingTop: 12 }} /><Bar dataKey="impliedProb" name="Υπονοούμενη πιθανότητα" fill={C.neutral} fillOpacity={0.5} radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion} /><Bar dataKey="actualWinRate" name="Πραγματική πιθανότητα" fill={C.win} radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion} /></BarChart></ResponsiveContainer></div><div className="ev-differences"><p className="ev-differences__label">Διαφορά πραγματικής − υπονοούμενης πιθανότητας (ποσοστιαίες μονάδες)</p>{evData.map((d) => <div className="ev-difference" key={d.range}><span>{d.range}</span><strong className={d.edge >= 0 ? 'cell-win' : 'cell-lose'}>{d.edge >= 0 ? '+' : ''}{d.edge} π.μ.</strong></div>)}</div></div>);
+});
+
+// #4 — Kelly
+const KellyView = memo(function KellyView({ kellyData, lastBudget, varianceStats }) {
+  return (<div className="card mb-section"><h3 className="card-chart-title">Kelly Criterion — Προτεινόμενο Ποντάρισμα</h3>{kellyData.length === 0 ? <div className="empty-state"><p>Χρειάζονται τουλάχιστον 5 στοιχήματα ανά εύρος αποδόσεων.</p></div> : (<><p className="table-scroll-hint">Κύλιση για όλα τα στοιχεία</p><div className="data-table-wrap" tabIndex={0} role="region" aria-label="Πίνακας Kelly με οριζόντια κύλιση"><table className="data-table kelly-table kelly-table--desktop"><thead><tr><th>Αποδόσεις</th><th>Μ.Ο.</th><th>Ποσοστό νικών</th><th>Kelly %</th><th>Ποντάρισμα ({lastBudget.toFixed(0)}€)</th><th>Δείγμα</th></tr></thead><tbody>{kellyData.map((d) => (<tr key={d.range}><td>{d.range}</td><td>{d.avgOdds}</td><td>{d.winProb}%</td><td>{d.kellyPct}%</td><td><strong>{d.suggestedStake}€</strong></td><td>{d.sampleSize}</td></tr>))}</tbody></table><table className="data-table kelly-table kelly-table--mobile"><thead><tr><th>Αποδόσεις</th><th>Ποντάρισμα ({lastBudget.toFixed(0)}€)</th><th>Kelly %</th><th>Μ.Ο.</th><th>Ποσοστό νικών</th></tr></thead><tbody>{kellyData.map((d) => (<tr key={d.range}><td>{d.range}</td><td><strong>{d.suggestedStake}€</strong></td><td>{d.kellyPct}%</td><td>{d.avgOdds}</td><td>{d.winProb}%</td></tr>))}</tbody></table></div></>)}<div className="streaks-row" style={{ marginTop: '0.5rem' }}><span className="streak-badge">Τυπική απόκλιση Κέρδος/Ζημία: {varianceStats.stdDev}€</span><span className="streak-badge">Μ.Ο. Κέρδος/Ζημία: {varianceStats.mean}€</span></div></div>);
+});
+
+// #7 — Bet size analysis
+const BetSizeChart = memo(function BetSizeChart({ betSizeData, reduceMotion }) {
+  return (<div className="card mb-section"><h3 className="card-chart-title">Ανάλυση Ποντάρισματος</h3>{betSizeData.length <= 1 ? <div className="empty-state"><p>Χρειάζονται διαφορετικά ποσά ποντάρισματος για ανάλυση.</p><p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Σταθερό ποντάρισμα: {formatMoney(betSizeData[0]?.stake ?? 10)} | Μ.Ο. Κέρδος/Ζημία: {formatMoney(betSizeData[0]?.avgPL ?? 0, true)} | Ποσοστό νικών: {formatPercent(betSizeData[0]?.winRate ?? 0)}</p></div> : (<div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><BarChart data={betSizeData}><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis minTickGap={26} tickLine={false} dataKey="stake" height={52} label={{ value: 'Ποντάρισμα (€)', position: 'insideBottom', offset: 0 }} /><YAxis width={56} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}€`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} formatter={formatChartMetric} /><Bar dataKey="avgPL" name="Μ.Ο. Κέρδος/Ζημία" radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion}>{betSizeData.map((e, i) => <Cell key={i} fill={e.avgPL >= 0 ? C.profit : C.loss} />)}</Bar></BarChart></ResponsiveContainer></div>)}</div>);
+});
+
+const WinRateChart = memo(function WinRateChart({ winRate, highlightedWeek, handleChartWeekClick, reduceMotion }) {
+  return (<div className="card mb-section"><h3 className="card-chart-title">Ποσοστό νικών ανά εβδομάδα</h3><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><BarChart data={winRate} onClick={(e) => e?.activePayload?.[0]?.payload?.weekNum && handleChartWeekClick(e.activePayload[0].payload.weekNum)}><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis minTickGap={26} tickLine={false} dataKey="week" /><YAxis width={48} tickLine={false} axisLine={false} domain={[0, 100]} tickFormatter={(v) => `${v}%`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} formatter={(v) => [`${v}%`]} /><Bar dataKey="winRate" name="Ποσοστό νικών" fill={C.neutral} radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion}>{winRate.map((e, i) => <Cell key={i} fill={C.neutral} fillOpacity={highlightedWeek != null && highlightedWeek !== e.weekNum ? 0.3 : 0.75} />)}</Bar><Line isAnimationActive={!reduceMotion} dataKey={() => 50} stroke={C.referenceLine} strokeDasharray="3 3" dot={false} /></BarChart></ResponsiveContainer></div></div>);
+});
+
+const WeeklyRoiChart = memo(function WeeklyRoiChart({ roiData, highlightedWeek, handleChartWeekClick, reduceMotion }) {
+  return (<div className="card mb-section"><h3 className="card-chart-title">Εβδομαδιαίο ROI</h3><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><BarChart data={roiData} onClick={(e) => e?.activePayload?.[0]?.payload?.weekNum && handleChartWeekClick(e.activePayload[0].payload.weekNum)}><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis minTickGap={26} tickLine={false} dataKey="week" /><YAxis width={48} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} formatter={(v) => [`${v}%`]} /><Bar dataKey="roi" name="ROI%" radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion}>{roiData.map((e, i) => <Cell key={i} fill={e.roi >= 0 ? C.profit : C.loss} fillOpacity={highlightedWeek != null && highlightedWeek !== e.weekNum ? 0.3 : 0.8} />)}</Bar><Line isAnimationActive={!reduceMotion} dataKey={() => 0} stroke={C.referenceLine} strokeDasharray="3 3" dot={false} /></BarChart></ResponsiveContainer></div></div>);
+});
+
+const CumulativeRoiChart = memo(function CumulativeRoiChart({ cumRoi, reduceMotion }) {
+  return (<div className="card mb-section"><h3 className="card-chart-title">Συνολικό ROI</h3><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={cumRoi}><defs><linearGradient id="gR" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={C.budgetLine} stopOpacity={0.8} /><stop offset="95%" stopColor={C.budgetLine} stopOpacity={0} /></linearGradient></defs><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis minTickGap={26} tickLine={false} dataKey="week" /><YAxis width={48} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} content={<CumulativeRoiTooltip />} /><ReferenceLine y={0} stroke={C.darkGray} strokeDasharray="5 5" /><Area type="monotone" dataKey="roi" name="ROI%" stroke={C.budgetLine} strokeWidth={2} fillOpacity={0.07} fill={C.budgetLine} isAnimationActive={!reduceMotion} /></ComposedChart></ResponsiveContainer></div></div>);
+});
+
+// #11 — Compare weeks
+const CompareWeeks = memo(function CompareWeeks({ filteredSummary, cmpWeekA, cmpWeekB, updateCompareWeekA, updateCompareWeekB }) {
+  const wA = filteredSummary.find((w) => w.week === cmpWeekA);
+  const wB = filteredSummary.find((w) => w.week === cmpWeekB);
+  const delta = (a, b) => { const d = a - b; return d >= 0 ? `+${d.toFixed(1)}` : d.toFixed(1); };
+  const periodWeeks = filteredSummary.map((w) => w.week); // only weeks the comparison can use
+  return (<div className="card mb-section"><h3 className="card-chart-title">Σύγκριση Εβδομάδων</h3>
+    <table className="compare-table"><thead><tr><th>Metric</th><th><select aria-label="Εβδομάδα A" value={cmpWeekA ?? ''} onChange={(e) => updateCompareWeekA(e.target.value ? Number(e.target.value) : null)}><option value="">Εβδ. A</option>{periodWeeks.map((w) => <option key={w} value={w}>{w}</option>)}</select></th><th><select aria-label="Εβδομάδα B" value={cmpWeekB ?? ''} onChange={(e) => updateCompareWeekB(e.target.value ? Number(e.target.value) : null)}><option value="">Εβδ. B</option>{periodWeeks.map((w) => <option key={w} value={w}>{w}</option>)}</select></th><th>Διαφορά</th></tr></thead><tbody>
+      {wA && wB ? (<>
+      <tr><th scope="row">Κέρδος/Ζημία</th><td className={wA.totalProfitLoss >= 0 ? 'tt-win' : 'tt-lose'}>{wA.totalProfitLoss >= 0 ? '+' : ''}{wA.totalProfitLoss}€</td><td className={wB.totalProfitLoss >= 0 ? 'tt-win' : 'tt-lose'}>{wB.totalProfitLoss >= 0 ? '+' : ''}{wB.totalProfitLoss}€</td><td>{delta(wA.totalProfitLoss, wB.totalProfitLoss)}€</td></tr>
+      <tr><th scope="row">Ποσοστό νικών</th><td>{formatPercent(wA.winRate * 100)}</td><td>{formatPercent(wB.winRate * 100)}</td><td>{delta(wA.winRate * 100, wB.winRate * 100)}%</td></tr>
+      <tr><th scope="row">ROI</th><td>{wA.weeklyROI}%</td><td>{wB.weeklyROI}%</td><td>{delta(wA.weeklyROI, wB.weeklyROI)}%</td></tr>
+      <tr><th scope="row">Νίκες / Ήττες</th><td>{wA.wins} νίκες / {wA.losses} ήττες</td><td>{wB.wins} νίκες / {wB.losses} ήττες</td><td>—</td></tr>
+      </>) : <tr><td colSpan={4} className="empty-state">Επιλέξτε δύο εβδομάδες για σύγκριση.</td></tr>}
+    </tbody></table>
+  </div>);
+});
+
+// Data table — now includes betType column + week filter
+const DataTable = memo(function DataTable({ sortedTable, paged, totalPages, tablePage, setTablePage, sortCol, sortDir, handleSort, highlightedWeek, setHighlightedWeek, allWeeks, dataSource, isArticlePresentation }) {
+  return (
+    <div className="card mb-section">
+      <div className="flex-between" style={{ marginBottom: '0.75rem' }}>
+        <h3 className="card-chart-title" style={{ marginBottom: 0 }}>Πίνακας</h3>
+        <button className="export-btn" onClick={() => exportCSV(sortedTable, `betcast_${dataSource}_export.csv`)}><UiIcon name="download" /> CSV</button>
+      </div>
+      {!isArticlePresentation && <div className="filter-bar table-filter-bar">
+        <label htmlFor="table-week-filter">Φίλτρο εβδομάδας</label>
+        <select
+          id="table-week-filter"
+          value={highlightedWeek ?? ''}
+          onChange={(e) => startTransition(() => {
+            setHighlightedWeek(e.target.value ? Number(e.target.value) : null);
+            setTablePage(0);
+          })}
+        >
+          <option value="">Όλες οι εβδομάδες</option>
+          {allWeeks.map((w) => <option key={w} value={w}>Εβδ. {w}</option>)}
+        </select>
+        {highlightedWeek != null && (
+          <button className="filter-reset-btn" onClick={() => startTransition(() => { setHighlightedWeek(null); setTablePage(0); })} aria-label="Καθαρισμός επιλογής">×</button>
+        )}
+        <span className="table-filter-count">{sortedTable.length} στοιχήματα</span>
+      </div>}
+      <div className="data-table-wrap">
+        <p className="table-scroll-hint">Κύλιση για όλα τα στοιχεία</p>
+        <table className="data-table data-table--desktop">
+          <thead>
+            <tr>
+              {TABLE_COLS.map((c) => (
+                <th key={c.key} style={{ textAlign: c.align }} onClick={() => handleSort(c.key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSort(c.key); } }} tabIndex={0} aria-sort={sortCol === c.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                  {c.label}
+                  <span className={`sort-arrow ${sortCol === c.key ? 'sort-arrow--active' : ''}`}>{sortCol === c.key ? (sortDir === 'asc' ? '▲' : '▼') : '↕'}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {paged.length === 0 ? (
+              <tr><td colSpan={10} className="empty-state">Κανένα στοίχημα</td></tr>
+            ) : paged.map((b) => (
+              <tr key={b.id} className={highlightedWeek != null && b.week === highlightedWeek ? 'row-highlight' : ''}>
+                <td style={{ textAlign: 'center' }}>{b.id}</td>
+                <td style={{ textAlign: 'center' }}>{b.week}</td>
+                <td style={{ textAlign: 'center' }}>{b.betNumber}</td>
+                <td style={{ textAlign: 'left' }}>{b.betType || '—'}</td>
+                <td className="bookmaker-cell"><BookmakerLogo company={b.company} /></td>
+                <td style={{ textAlign: 'right' }}>{safeNumber(b.odds).toFixed(2)}</td>
+                <td style={{ textAlign: 'right' }}>{safeNumber(b.stake).toFixed(2)}€</td>
+                <td style={{ textAlign: 'center' }} className={b.result === 'Win' ? 'cell-win' : 'cell-lose'}>{b.result === 'Win' ? '✓' : '✗'}</td>
+                <td style={{ textAlign: 'right' }} className={safeNumber(b.profitLoss) >= 0 ? 'cell-win' : 'cell-lose'}>{safeNumber(b.profitLoss) >= 0 ? '+' : ''}{safeNumber(b.profitLoss).toFixed(2)}€</td>
+                <td style={{ textAlign: 'right' }}>{safeNumber(b.cumulativeBudget).toFixed(2)}€</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <table className="data-table data-table--mobile">
+          <thead><tr><th>Τύπος στοιχήματος</th><th>Κέρδος/Ζημία</th><th>#</th><th>Εβδ.</th><th>Στ.</th></tr></thead>
+          <tbody>{paged.map((b) => <tr key={b.id} className={highlightedWeek != null && b.week === highlightedWeek ? 'row-highlight' : ''}><td>{b.betType || '—'}</td><td className={safeNumber(b.profitLoss) >= 0 ? 'cell-win' : 'cell-lose'}>{safeNumber(b.profitLoss) >= 0 ? '+' : ''}{safeNumber(b.profitLoss).toFixed(2)}€</td><td>{b.id}</td><td>{b.week}</td><td>{b.betNumber}</td></tr>)}</tbody>
+        </table>
+      </div>
+      {totalPages > 1 && (
+        <div className="table-pagination">
+          <button aria-label="Προηγούμενη σελίδα" disabled={tablePage === 0} onClick={() => setTablePage((p) => p - 1)}>←</button>
+          <span>{tablePage + 1}/{totalPages}</span>
+          <button aria-label="Επόμενη σελίδα" disabled={tablePage >= totalPages - 1} onClick={() => setTablePage((p) => p + 1)}>→</button>
+        </div>
+      )}
+    </div>
+  );
+});
+
 // ============================================================================
 const BettingVisualizations = ({ embedded = false, articlePresentation = false }) => {
   const [loading, setLoading] = useState(true);
@@ -189,7 +339,6 @@ const BettingVisualizations = ({ embedded = false, articlePresentation = false }
     if (typeof window === 'undefined') return '';
     return new URLSearchParams(window.location.search).get('theme') || '';
   });
-  const [activeIndex, setActiveIndex] = useState(0);
   const [weekFrom, setWeekFrom] = useState(initialMetadata.weekFrom);
   const [weekTo, setWeekTo] = useState(initialMetadata.weekTo);
   const [highlightedWeek, setHighlightedWeek] = useState(initialMetadata.highlightedWeek);
@@ -207,7 +356,6 @@ const BettingVisualizations = ({ embedded = false, articlePresentation = false }
 
   const { isDark: isDarkMode } = useTheme();
   const isArticlePresentation = embedded && (articlePresentation || presentation === 'article');
-  const C = CHART_COLORS;
   const [reduceMotion, setReduceMotion] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
   useEffect(() => {
     const query = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -374,16 +522,6 @@ const BettingVisualizations = ({ embedded = false, articlePresentation = false }
   const paged = useMemo(() => sortedTable.slice(tablePage * ROWS_PP, (tablePage + 1) * ROWS_PP), [sortedTable, tablePage]);
   const totalPages = Math.ceil(sortedTable.length / ROWS_PP);
 
-  // Pie
-  const onPieEnter = useCallback((_, i) => setActiveIndex(i), []);
-  const renderActiveShape = ({ cx, cy, innerRadius, outerRadius, startAngle, endAngle, fill, payload, percent }) => (
-    <g>
-      <Sector cx={cx} cy={cy} innerRadius={innerRadius} outerRadius={outerRadius + 3} startAngle={startAngle} endAngle={endAngle} fill={fill} />
-      <text x={cx} y={cy - 10} textAnchor="middle" fill={C.labelColor} fontSize={24}>{(percent * 100).toFixed(1)}%</text>
-      <text x={cx} y={cy + 15} textAnchor="middle" fill={C.detailColor} fontSize={12}>{payload.name} · {payload.value}</text>
-    </g>
-  );
-
   // Last updated
   const lastUpdated = useMemo(() => { if (!lastFetched) return null; const m = Math.floor((Date.now() - lastFetched) / 60000); if (m < 1) return 'μόλις τώρα'; return `πριν ${m} λεπτά`; }, [lastFetched]);
   const shareContext = useMemo(() => ({ selectedViz, dataSource, weekFrom, weekTo, highlightedWeek, cmpWeekA, cmpWeekB, articlePresentation: isArticlePresentation, themeMode, isDarkMode }), [selectedViz, dataSource, weekFrom, weekTo, highlightedWeek, cmpWeekA, cmpWeekB, isArticlePresentation, themeMode, isDarkMode]);
@@ -422,124 +560,24 @@ const BettingVisualizations = ({ embedded = false, articlePresentation = false }
     }
   }, [fullAppUrl]);
 
-  // =========================================================================
-  // Chart renderers
-  // =========================================================================
-  const R_budget = () => (<div className="card mb-section"><h3 className="card-chart-title">Εξέλιξη Budget</h3><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={budgetData} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}><defs><linearGradient id="gB" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={C.budgetLine} stopOpacity={0.8} /><stop offset="95%" stopColor={C.budgetLine} stopOpacity={0.05} /></linearGradient></defs><XAxis minTickGap={26} tickLine={false} dataKey="id" interval="preserveStartEnd" /><YAxis width={56} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}€`} /><CartesianGrid strokeDasharray="2 4" vertical={false} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} content={<BudgetTT />} /><Legend iconType="plainline" iconSize={14} wrapperStyle={{ fontSize: 12, paddingTop: 12 }} /><Area type="monotone" dataKey="value" name="Budget" stroke={C.budgetLine} strokeWidth={2} fillOpacity={0.07} fill={C.budgetLine} isAnimationActive={!reduceMotion} animationDuration={800} /><Line isAnimationActive={!reduceMotion} type="monotone" dataKey="rollingAvg" name="Μ.Ο. 5 στοιχημάτων" stroke={C.rolling} strokeWidth={2} strokeDasharray="4 2" dot={false} connectNulls={false} /><Line isAnimationActive={!reduceMotion} dataKey={() => 100} name="Αρχικό ποσό" stroke={C.darkGray} strokeDasharray="5 5" dot={false} />{milestones.high && <ReferenceDot x={milestones.high.id} y={milestones.high.value} r={5} fill={C.milestone} stroke="none" />}{milestones.low && <ReferenceDot x={milestones.low.id} y={milestones.low.value} r={5} fill={C.lose} stroke="none" />}</ComposedChart></ResponsiveContainer></div></div>);
-
-  const R_weeklyProfit = () => (<div className="card mb-section"><h3 className="card-chart-title">Κέρδη/Ζημίες ανά Εβδομάδα</h3><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={wkProfitData} onClick={(e) => e?.activePayload?.[0]?.payload?.weekNum && handleChartWeekClick(e.activePayload[0].payload.weekNum)}><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis minTickGap={26} tickLine={false} dataKey="week" /><YAxis width={56} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}€`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} content={<WeeklyTT />} /><Legend content={<WeeklyProfitLegend />} wrapperStyle={{ fontSize: 12, paddingTop: 12 }} /><Bar dataKey="profit" name="Κέρδος/Ζημία" radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion}>{wkProfitData.map((e, i) => <Cell key={i} fill={e.profit >= 0 ? C.profit : C.loss} fillOpacity={highlightedWeek != null && highlightedWeek !== e.weekNum ? 0.3 : 0.8} />)}</Bar><Line isAnimationActive={!reduceMotion} type="monotone" dataKey="budget" name="Budget" stroke={C.referenceLine} dot={{ r: 3 }} strokeWidth={2} /></ComposedChart></ResponsiveContainer></div></div>);
-
-  const R_winLoss = () => (<div className="card mb-section win-loss-card"><h3 className="card-chart-title">Νίκες/Ήττες</h3><div className="win-loss-layout"><div className="win-loss-chart"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie activeIndex={activeIndex} activeShape={renderActiveShape} data={wlData} cx="50%" cy="50%" innerRadius={64} outerRadius={92} dataKey="value" onMouseEnter={onPieEnter} isAnimationActive={!reduceMotion}>{wlData.map((_, i) => <Cell key={i} fill={i === 0 ? C.win : C.lose} />)}</Pie><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} formatter={(value) => [value, 'Στοιχήματα']} /><Legend iconType="plainline" iconSize={14} wrapperStyle={{ fontSize: 12, paddingTop: 8 }} /></PieChart></ResponsiveContainer></div><div className="win-loss-stats"><span className="streak-badge streak-badge--win">Μ.Ο. απόδοση νικών: {avgOdds.avgWinOdds}</span><span className="streak-badge streak-badge--loss">Μ.Ο. απόδοση ηττών: {avgOdds.avgLossOdds}</span></div></div></div>);
-
-  const R_oddsDist = () => (<div className="card mb-section"><h3 className="card-chart-title">Κατανομή Αποδόσεων</h3><p className="chart-scroll-hint">↔ Κύλιση για όλα τα εύρη</p><div className="chart-scroll"><div className="chart-scroll__inner"><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><BarChart data={oddsDist} margin={{ top: 10, right: 30, left: 0, bottom: 18 }}><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis interval={0} tickLine={false} dataKey="range" tick={<CompactRangeTick />} height={42} /><YAxis width={48} tickLine={false} axisLine={false} label={{ value: 'Στοιχήματα', angle: -90, position: 'insideLeft' }} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} formatter={(value, name) => [value, name === 'Σύνολο' ? 'Σύνολο' : 'Νίκες']} /><Legend iconType="plainline" iconSize={14} wrapperStyle={{ fontSize: 12, paddingTop: 12 }} /><Bar dataKey="count" name="Σύνολο" fill={C.neutral} fillOpacity={0.6} radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion} /><Bar dataKey="winCount" name="Νίκες" fill={C.win} radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion} /></BarChart></ResponsiveContainer></div></div></div></div>);
-
-  const R_profitByOdds = () => (<div className="card mb-section"><h3 className="card-chart-title">Κέρδος/Ζημία ανά απόδοση</h3><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><BarChart data={profitByOdds}><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis interval={0} tickLine={false} dataKey="range" tick={<CompactRangeTick />} height={42} /><YAxis width={56} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}€`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} formatter={formatChartMetric} /><Bar dataKey="profit" name="Κέρδος/Ζημία" radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion}>{profitByOdds.map((e, i) => <Cell key={i} fill={e.profit >= 0 ? C.profit : C.loss} />)}</Bar></BarChart></ResponsiveContainer></div></div>);
-
-  const R_ev = () => (<div className="card mb-section"><h3 className="card-chart-title">Αναμενόμενη αξία</h3><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><BarChart data={evData}><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis interval={0} tickLine={false} dataKey="range" tick={<CompactRangeTick />} height={42} /><YAxis width={48} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} formatter={(v) => [`${v}%`]} /><Legend iconType="plainline" iconSize={14} wrapperStyle={{ fontSize: 12, paddingTop: 12 }} /><Bar dataKey="impliedProb" name="Υπονοούμενη πιθανότητα" fill={C.neutral} fillOpacity={0.5} radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion} /><Bar dataKey="actualWinRate" name="Πραγματική πιθανότητα" fill={C.win} radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion} /></BarChart></ResponsiveContainer></div><div className="ev-differences"><p className="ev-differences__label">Διαφορά πραγματικής − υπονοούμενης πιθανότητας (ποσοστιαίες μονάδες)</p>{evData.map((d) => <div className="ev-difference" key={d.range}><span>{d.range}</span><strong className={d.edge >= 0 ? 'cell-win' : 'cell-lose'}>{d.edge >= 0 ? '+' : ''}{d.edge} π.μ.</strong></div>)}</div></div>);
-
-  // #4 — Kelly
-  const R_kelly = () => (<div className="card mb-section"><h3 className="card-chart-title">Kelly Criterion — Προτεινόμενο Ποντάρισμα</h3>{kellyData.length === 0 ? <div className="empty-state"><p>Χρειάζονται τουλάχιστον 5 στοιχήματα ανά εύρος αποδόσεων.</p></div> : (<><p className="table-scroll-hint">Κύλιση για όλα τα στοιχεία</p><div className="data-table-wrap" tabIndex={0} role="region" aria-label="Πίνακας Kelly με οριζόντια κύλιση"><table className="data-table kelly-table kelly-table--desktop"><thead><tr><th>Αποδόσεις</th><th>Μ.Ο.</th><th>Ποσοστό νικών</th><th>Kelly %</th><th>Ποντάρισμα ({lastBudget.toFixed(0)}€)</th><th>Δείγμα</th></tr></thead><tbody>{kellyData.map((d) => (<tr key={d.range}><td>{d.range}</td><td>{d.avgOdds}</td><td>{d.winProb}%</td><td>{d.kellyPct}%</td><td><strong>{d.suggestedStake}€</strong></td><td>{d.sampleSize}</td></tr>))}</tbody></table><table className="data-table kelly-table kelly-table--mobile"><thead><tr><th>Αποδόσεις</th><th>Ποντάρισμα ({lastBudget.toFixed(0)}€)</th><th>Kelly %</th><th>Μ.Ο.</th><th>Ποσοστό νικών</th></tr></thead><tbody>{kellyData.map((d) => (<tr key={d.range}><td>{d.range}</td><td><strong>{d.suggestedStake}€</strong></td><td>{d.kellyPct}%</td><td>{d.avgOdds}</td><td>{d.winProb}%</td></tr>))}</tbody></table></div></>)}<div className="streaks-row" style={{ marginTop: '0.5rem' }}><span className="streak-badge">Τυπική απόκλιση Κέρδος/Ζημία: {varianceStats.stdDev}€</span><span className="streak-badge">Μ.Ο. Κέρδος/Ζημία: {varianceStats.mean}€</span></div></div>);
-
-  // #7 — Bet size analysis
-  const R_betSize = () => (<div className="card mb-section"><h3 className="card-chart-title">Ανάλυση Ποντάρισματος</h3>{betSizeData.length <= 1 ? <div className="empty-state"><p>Χρειάζονται διαφορετικά ποσά ποντάρισματος για ανάλυση.</p><p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Σταθερό ποντάρισμα: {formatMoney(betSizeData[0]?.stake ?? 10)} | Μ.Ο. Κέρδος/Ζημία: {formatMoney(betSizeData[0]?.avgPL ?? 0, true)} | Ποσοστό νικών: {formatPercent(betSizeData[0]?.winRate ?? 0)}</p></div> : (<div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><BarChart data={betSizeData}><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis minTickGap={26} tickLine={false} dataKey="stake" height={52} label={{ value: 'Ποντάρισμα (€)', position: 'insideBottom', offset: 0 }} /><YAxis width={56} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}€`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} formatter={formatChartMetric} /><Bar dataKey="avgPL" name="Μ.Ο. Κέρδος/Ζημία" radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion}>{betSizeData.map((e, i) => <Cell key={i} fill={e.avgPL >= 0 ? C.profit : C.loss} />)}</Bar></BarChart></ResponsiveContainer></div>)}</div>);
-
-  const R_winRate = () => (<div className="card mb-section"><h3 className="card-chart-title">Ποσοστό νικών ανά εβδομάδα</h3><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><BarChart data={winRate} onClick={(e) => e?.activePayload?.[0]?.payload?.weekNum && handleChartWeekClick(e.activePayload[0].payload.weekNum)}><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis minTickGap={26} tickLine={false} dataKey="week" /><YAxis width={48} tickLine={false} axisLine={false} domain={[0, 100]} tickFormatter={(v) => `${v}%`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} formatter={(v) => [`${v}%`]} /><Bar dataKey="winRate" name="Ποσοστό νικών" fill={C.neutral} radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion}>{winRate.map((e, i) => <Cell key={i} fill={C.neutral} fillOpacity={highlightedWeek != null && highlightedWeek !== e.weekNum ? 0.3 : 0.75} />)}</Bar><Line isAnimationActive={!reduceMotion} dataKey={() => 50} stroke={C.referenceLine} strokeDasharray="3 3" dot={false} /></BarChart></ResponsiveContainer></div></div>);
-
-  const R_weeklyROI = () => (<div className="card mb-section"><h3 className="card-chart-title">Εβδομαδιαίο ROI</h3><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><BarChart data={roiData} onClick={(e) => e?.activePayload?.[0]?.payload?.weekNum && handleChartWeekClick(e.activePayload[0].payload.weekNum)}><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis minTickGap={26} tickLine={false} dataKey="week" /><YAxis width={48} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} formatter={(v) => [`${v}%`]} /><Bar dataKey="roi" name="ROI%" radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion}>{roiData.map((e, i) => <Cell key={i} fill={e.roi >= 0 ? C.profit : C.loss} fillOpacity={highlightedWeek != null && highlightedWeek !== e.weekNum ? 0.3 : 0.8} />)}</Bar><Line isAnimationActive={!reduceMotion} dataKey={() => 0} stroke={C.referenceLine} strokeDasharray="3 3" dot={false} /></BarChart></ResponsiveContainer></div></div>);
-
-  const R_cumROI = () => (<div className="card mb-section"><h3 className="card-chart-title">Συνολικό ROI</h3><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={cumRoi}><defs><linearGradient id="gR" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={C.budgetLine} stopOpacity={0.8} /><stop offset="95%" stopColor={C.budgetLine} stopOpacity={0} /></linearGradient></defs><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis minTickGap={26} tickLine={false} dataKey="week" /><YAxis width={48} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} content={<CumulativeRoiTooltip />} /><ReferenceLine y={0} stroke={C.darkGray} strokeDasharray="5 5" /><Area type="monotone" dataKey="roi" name="ROI%" stroke={C.budgetLine} strokeWidth={2} fillOpacity={0.07} fill={C.budgetLine} isAnimationActive={!reduceMotion} /></ComposedChart></ResponsiveContainer></div></div>);
-
-  // #11 — Compare weeks
-  const R_compare = () => {
-    const wA = filteredSummary.find((w) => w.week === cmpWeekA);
-    const wB = filteredSummary.find((w) => w.week === cmpWeekB);
-    const delta = (a, b) => { const d = a - b; return d >= 0 ? `+${d.toFixed(1)}` : d.toFixed(1); };
-    const periodWeeks = filteredSummary.map((w) => w.week); // only weeks the comparison can use
-    return (<div className="card mb-section"><h3 className="card-chart-title">Σύγκριση Εβδομάδων</h3>
-      <table className="compare-table"><thead><tr><th>Metric</th><th><select aria-label="Εβδομάδα A" value={cmpWeekA ?? ''} onChange={(e) => updateCompareWeekA(e.target.value ? Number(e.target.value) : null)}><option value="">Εβδ. A</option>{periodWeeks.map((w) => <option key={w} value={w}>{w}</option>)}</select></th><th><select aria-label="Εβδομάδα B" value={cmpWeekB ?? ''} onChange={(e) => updateCompareWeekB(e.target.value ? Number(e.target.value) : null)}><option value="">Εβδ. B</option>{periodWeeks.map((w) => <option key={w} value={w}>{w}</option>)}</select></th><th>Διαφορά</th></tr></thead><tbody>
-        {wA && wB ? (<>
-        <tr><th scope="row">Κέρδος/Ζημία</th><td className={wA.totalProfitLoss >= 0 ? 'tt-win' : 'tt-lose'}>{wA.totalProfitLoss >= 0 ? '+' : ''}{wA.totalProfitLoss}€</td><td className={wB.totalProfitLoss >= 0 ? 'tt-win' : 'tt-lose'}>{wB.totalProfitLoss >= 0 ? '+' : ''}{wB.totalProfitLoss}€</td><td>{delta(wA.totalProfitLoss, wB.totalProfitLoss)}€</td></tr>
-        <tr><th scope="row">Ποσοστό νικών</th><td>{formatPercent(wA.winRate * 100)}</td><td>{formatPercent(wB.winRate * 100)}</td><td>{delta(wA.winRate * 100, wB.winRate * 100)}%</td></tr>
-        <tr><th scope="row">ROI</th><td>{wA.weeklyROI}%</td><td>{wB.weeklyROI}%</td><td>{delta(wA.weeklyROI, wB.weeklyROI)}%</td></tr>
-        <tr><th scope="row">Νίκες / Ήττες</th><td>{wA.wins} νίκες / {wA.losses} ήττες</td><td>{wB.wins} νίκες / {wB.losses} ήττες</td><td>—</td></tr>
-        </>) : <tr><td colSpan={4} className="empty-state">Επιλέξτε δύο εβδομάδες για σύγκριση.</td></tr>}
-      </tbody></table>
-    </div>);
+  const renderView = () => {
+    switch (selectedViz) {
+      case 'budget': return <BudgetChart budgetData={budgetData} milestones={milestones} reduceMotion={reduceMotion} />;
+      case 'weeklyProfit': return <WeeklyProfitChart wkProfitData={wkProfitData} highlightedWeek={highlightedWeek} handleChartWeekClick={handleChartWeekClick} reduceMotion={reduceMotion} />;
+      case 'winLossRatio': return <WinLossChart wlData={wlData} avgOdds={avgOdds} reduceMotion={reduceMotion} />;
+      case 'oddsDistribution': return <OddsDistributionChart oddsDist={oddsDist} reduceMotion={reduceMotion} />;
+      case 'profitByOdds': return <ProfitByOddsChart profitByOdds={profitByOdds} reduceMotion={reduceMotion} />;
+      case 'evTracking': return <ExpectedValueChart evData={evData} reduceMotion={reduceMotion} />;
+      case 'kelly': return <KellyView kellyData={kellyData} lastBudget={lastBudget} varianceStats={varianceStats} />;
+      case 'betSize': return <BetSizeChart betSizeData={betSizeData} reduceMotion={reduceMotion} />;
+      case 'winRateByWeek': return <WinRateChart winRate={winRate} highlightedWeek={highlightedWeek} handleChartWeekClick={handleChartWeekClick} reduceMotion={reduceMotion} />;
+      case 'weeklyROI': return <WeeklyRoiChart roiData={roiData} highlightedWeek={highlightedWeek} handleChartWeekClick={handleChartWeekClick} reduceMotion={reduceMotion} />;
+      case 'cumulativeROI': return <CumulativeRoiChart cumRoi={cumRoi} reduceMotion={reduceMotion} />;
+      case 'compareWeeks': return <CompareWeeks filteredSummary={filteredSummary} cmpWeekA={cmpWeekA} cmpWeekB={cmpWeekB} updateCompareWeekA={updateCompareWeekA} updateCompareWeekB={updateCompareWeekB} />;
+      case 'dataTable': return <DataTable sortedTable={sortedTable} paged={paged} totalPages={totalPages} tablePage={tablePage} setTablePage={setTablePage} sortCol={sortCol} sortDir={sortDir} handleSort={handleSort} highlightedWeek={highlightedWeek} setHighlightedWeek={setHighlightedWeek} allWeeks={allWeeks} dataSource={dataSource} isArticlePresentation={isArticlePresentation} />;
+      default: return null;
+    }
   };
-
-  // Data table — now includes betType column + week filter
-  const R_table = () => (
-    <div className="card mb-section">
-      <div className="flex-between" style={{ marginBottom: '0.75rem' }}>
-        <h3 className="card-chart-title" style={{ marginBottom: 0 }}>Πίνακας</h3>
-        <button className="export-btn" onClick={() => exportCSV(sortedTable, `betcast_${dataSource}_export.csv`)}><UiIcon name="download" /> CSV</button>
-      </div>
-      {!isArticlePresentation && <div className="filter-bar table-filter-bar">
-        <label htmlFor="table-week-filter">Φίλτρο εβδομάδας</label>
-        <select
-          id="table-week-filter"
-          value={highlightedWeek ?? ''}
-          onChange={(e) => startTransition(() => {
-            setHighlightedWeek(e.target.value ? Number(e.target.value) : null);
-            setTablePage(0);
-          })}
-        >
-          <option value="">Όλες οι εβδομάδες</option>
-          {allWeeks.map((w) => <option key={w} value={w}>Εβδ. {w}</option>)}
-        </select>
-        {highlightedWeek != null && (
-          <button className="filter-reset-btn" onClick={() => startTransition(() => { setHighlightedWeek(null); setTablePage(0); })} aria-label="Καθαρισμός επιλογής">×</button>
-        )}
-        <span className="table-filter-count">{sortedTable.length} στοιχήματα</span>
-      </div>}
-      <div className="data-table-wrap">
-        <p className="table-scroll-hint">Κύλιση για όλα τα στοιχεία</p>
-        <table className="data-table data-table--desktop">
-          <thead>
-            <tr>
-              {TABLE_COLS.map((c) => (
-                <th key={c.key} style={{ textAlign: c.align }} onClick={() => handleSort(c.key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSort(c.key); } }} tabIndex={0} aria-sort={sortCol === c.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                  {c.label}
-                  <span className={`sort-arrow ${sortCol === c.key ? 'sort-arrow--active' : ''}`}>{sortCol === c.key ? (sortDir === 'asc' ? '▲' : '▼') : '↕'}</span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {paged.length === 0 ? (
-              <tr><td colSpan={10} className="empty-state">Κανένα στοίχημα</td></tr>
-            ) : paged.map((b) => (
-              <tr key={b.id} className={highlightedWeek != null && b.week === highlightedWeek ? 'row-highlight' : ''}>
-                <td style={{ textAlign: 'center' }}>{b.id}</td>
-                <td style={{ textAlign: 'center' }}>{b.week}</td>
-                <td style={{ textAlign: 'center' }}>{b.betNumber}</td>
-                <td style={{ textAlign: 'left' }}>{b.betType || '—'}</td>
-                <td className="bookmaker-cell"><BookmakerLogo company={b.company} /></td>
-                <td style={{ textAlign: 'right' }}>{safeNumber(b.odds).toFixed(2)}</td>
-                <td style={{ textAlign: 'right' }}>{safeNumber(b.stake).toFixed(2)}€</td>
-                <td style={{ textAlign: 'center' }} className={b.result === 'Win' ? 'cell-win' : 'cell-lose'}>{b.result === 'Win' ? '✓' : '✗'}</td>
-                <td style={{ textAlign: 'right' }} className={safeNumber(b.profitLoss) >= 0 ? 'cell-win' : 'cell-lose'}>{safeNumber(b.profitLoss) >= 0 ? '+' : ''}{safeNumber(b.profitLoss).toFixed(2)}€</td>
-                <td style={{ textAlign: 'right' }}>{safeNumber(b.cumulativeBudget).toFixed(2)}€</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <table className="data-table data-table--mobile">
-          <thead><tr><th>Τύπος στοιχήματος</th><th>Κέρδος/Ζημία</th><th>#</th><th>Εβδ.</th><th>Στ.</th></tr></thead>
-          <tbody>{paged.map((b) => <tr key={b.id} className={highlightedWeek != null && b.week === highlightedWeek ? 'row-highlight' : ''}><td>{b.betType || '—'}</td><td className={safeNumber(b.profitLoss) >= 0 ? 'cell-win' : 'cell-lose'}>{safeNumber(b.profitLoss) >= 0 ? '+' : ''}{safeNumber(b.profitLoss).toFixed(2)}€</td><td>{b.id}</td><td>{b.week}</td><td>{b.betNumber}</td></tr>)}</tbody>
-        </table>
-      </div>
-      {totalPages > 1 && (
-        <div className="table-pagination">
-          <button aria-label="Προηγούμενη σελίδα" disabled={tablePage === 0} onClick={() => setTablePage((p) => p - 1)}>←</button>
-          <span>{tablePage + 1}/{totalPages}</span>
-          <button aria-label="Επόμενη σελίδα" disabled={tablePage >= totalPages - 1} onClick={() => setTablePage((p) => p + 1)}>→</button>
-        </div>
-      )}
-    </div>
-  );
-
-  const RENDERERS = { budget: R_budget, weeklyProfit: R_weeklyProfit, winLossRatio: R_winLoss, oddsDistribution: R_oddsDist, profitByOdds: R_profitByOdds, evTracking: R_ev, kelly: R_kelly, betSize: R_betSize, winRateByWeek: R_winRate, weeklyROI: R_weeklyROI, cumulativeROI: R_cumROI, compareWeeks: R_compare, dataTable: R_table };
 
   const chartNotes = {
     budget: 'Ποσά σε € · Οριζόντιος άξονας: σειρά στοιχημάτων · Μ.Ο. 5 στοιχημάτων.',
@@ -589,7 +627,7 @@ const BettingVisualizations = ({ embedded = false, articlePresentation = false }
         <section ref={chartRef} className="article-presentation__content" aria-label={`${selectedOption?.name || 'Ανάλυση'} · ${scopeParts.join(' · ')}`}>
           {error ? <div className="empty-state" role="status"><p>Η ανάλυση δεν είναι διαθέσιμη αυτή τη στιγμή.</p></div>
             : !hasData ? <div className="empty-state" role="status"><h2>Δεν βρέθηκαν στοιχήματα.</h2><p>Δεν υπάρχουν δεδομένα για το σταθερό εύρος αυτής της ανάλυσης.</p></div>
-              : <div className="chart-panel" role="region" aria-label={selectedOption?.name}>{RENDERERS[selectedViz]?.()}</div>}
+              : <div className="chart-panel" role="region" aria-label={selectedOption?.name}>{renderView()}</div>}
         </section>
         {hasData && !error && <p className="chart-caption">{chartNotes[selectedViz]}</p>}
         <footer className="article-presentation__footer">
@@ -655,7 +693,7 @@ const BettingVisualizations = ({ embedded = false, articlePresentation = false }
         {highlightedWeek != null && <p className="week-highlight-notice">Επιλεγμένη εβδομάδα: {highlightedWeek} <button className="text-action" onClick={clearHighlightedWeek}>Καθαρισμός</button></p>}
         <div className={fullscreen ? 'fullscreen-overlay' : 'chart-panel'} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} role="region" aria-label={selectedOption?.name}>
           {fullscreen && <button className="fullscreen-close" onClick={() => setFullscreen(false)}>Κλείσιμο πλήρους οθόνης</button>}
-          {!hasData ? <div className="empty-state" role="status"><h3>Δεν βρέθηκαν στοιχήματα.</h3><p>Επιλέξτε άλλη περίοδο για να δείτε την ανάλυση.</p><button className="export-btn" onClick={resetAllFilters}>Όλες οι εβδομάδες</button></div> : RENDERERS[selectedViz]?.()}
+          {!hasData ? <div className="empty-state" role="status"><h3>Δεν βρέθηκαν στοιχήματα.</h3><p>Επιλέξτε άλλη περίοδο για να δείτε την ανάλυση.</p><button className="export-btn" onClick={resetAllFilters}>Όλες οι εβδομάδες</button></div> : renderView()}
         </div>
         {hasData && <p className="chart-caption">{chartNotes[selectedViz]}</p>}
         <div className="analysis-meta">
