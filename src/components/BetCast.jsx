@@ -454,13 +454,16 @@ const BettingVisualizations = ({ embedded = false, articlePresentation = false }
     const wA = filteredSummary.find((w) => w.week === cmpWeekA);
     const wB = filteredSummary.find((w) => w.week === cmpWeekB);
     const delta = (a, b) => { const d = a - b; return d >= 0 ? `+${d.toFixed(1)}` : d.toFixed(1); };
+    const periodWeeks = filteredSummary.map((w) => w.week); // only weeks the comparison can use
     return (<div className="card mb-section"><h3 className="card-chart-title">Σύγκριση Εβδομάδων</h3>
-      {wA && wB ? (<table className="compare-table"><thead><tr><th>Metric</th><th><select aria-label="Εβδομάδα A" value={cmpWeekA ?? ''} onChange={(e) => updateCompareWeekA(e.target.value ? Number(e.target.value) : null)}><option value="">Εβδ. A</option>{allWeeks.map((w) => <option key={w} value={w}>{w}</option>)}</select></th><th><select aria-label="Εβδομάδα B" value={cmpWeekB ?? ''} onChange={(e) => updateCompareWeekB(e.target.value ? Number(e.target.value) : null)}><option value="">Εβδ. B</option>{allWeeks.map((w) => <option key={w} value={w}>{w}</option>)}</select></th><th>Διαφορά</th></tr></thead><tbody>
+      <table className="compare-table"><thead><tr><th>Metric</th><th><select aria-label="Εβδομάδα A" value={cmpWeekA ?? ''} onChange={(e) => updateCompareWeekA(e.target.value ? Number(e.target.value) : null)}><option value="">Εβδ. A</option>{periodWeeks.map((w) => <option key={w} value={w}>{w}</option>)}</select></th><th><select aria-label="Εβδομάδα B" value={cmpWeekB ?? ''} onChange={(e) => updateCompareWeekB(e.target.value ? Number(e.target.value) : null)}><option value="">Εβδ. B</option>{periodWeeks.map((w) => <option key={w} value={w}>{w}</option>)}</select></th><th>Διαφορά</th></tr></thead><tbody>
+        {wA && wB ? (<>
         <tr><th scope="row">Κέρδος/Ζημία</th><td className={wA.totalProfitLoss >= 0 ? 'tt-win' : 'tt-lose'}>{wA.totalProfitLoss >= 0 ? '+' : ''}{wA.totalProfitLoss}€</td><td className={wB.totalProfitLoss >= 0 ? 'tt-win' : 'tt-lose'}>{wB.totalProfitLoss >= 0 ? '+' : ''}{wB.totalProfitLoss}€</td><td>{delta(wA.totalProfitLoss, wB.totalProfitLoss)}€</td></tr>
         <tr><th scope="row">Ποσοστό νικών</th><td>{formatPercent(wA.winRate * 100)}</td><td>{formatPercent(wB.winRate * 100)}</td><td>{delta(wA.winRate * 100, wB.winRate * 100)}%</td></tr>
         <tr><th scope="row">ROI</th><td>{wA.weeklyROI}%</td><td>{wB.weeklyROI}%</td><td>{delta(wA.weeklyROI, wB.weeklyROI)}%</td></tr>
         <tr><th scope="row">Νίκες / Ήττες</th><td>{wA.wins} νίκες / {wA.losses} ήττες</td><td>{wB.wins} νίκες / {wB.losses} ήττες</td><td>—</td></tr>
-      </tbody></table>) : <div className="empty-state"><p>Επιλέξτε δύο εβδομάδες για σύγκριση.</p></div>}
+        </>) : <tr><td colSpan={4} className="empty-state">Επιλέξτε δύο εβδομάδες για σύγκριση.</td></tr>}
+      </tbody></table>
     </div>);
   };
 

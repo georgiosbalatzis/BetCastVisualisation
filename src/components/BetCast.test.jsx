@@ -72,6 +72,36 @@ test('article compare view keeps the comparison controls while omitting the glob
   expect(screen.queryByLabelText('Προβολή')).not.toBeInTheDocument();
 });
 
+test('compare view lets a fresh visitor pick both weeks and then shows the comparison', async () => {
+  window.history.replaceState(null, '', '/?viz=compareWeeks');
+  fetchBettingData.mockResolvedValue([
+    { id: 1, week: 2, betNumber: 1, betType: 'A', company: 'bwin', odds: 2, stake: 10, result: 'Win', profitLoss: 10, cumulativeBudget: 110 },
+    { id: 2, week: 3, betNumber: 1, betType: 'B', company: 'bwin', odds: 2, stake: 10, result: 'Lose', profitLoss: -10, cumulativeBudget: 100 },
+  ]);
+  render(<ThemeProvider><BetCast /></ThemeProvider>);
+  const weekA = await screen.findByLabelText('Εβδομάδα A');
+  expect(screen.getByText('Επιλέξτε δύο εβδομάδες για σύγκριση.')).toBeInTheDocument();
+  fireEvent.change(weekA, { target: { value: '2' } });
+  expect(screen.getByText('Επιλέξτε δύο εβδομάδες για σύγκριση.')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Εβδομάδα B'), { target: { value: '3' } });
+  const profitRow = await screen.findByRole('row', { name: /^Κέρδος\/Ζημία/ });
+  expect(within(profitRow).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['+10€', '-10€', '+20.0€']);
+  expect(screen.queryByText('Επιλέξτε δύο εβδομάδες για σύγκριση.')).not.toBeInTheDocument();
+  await waitFor(() => expect(window.location.search).toBe('?viz=compareWeeks&cmpA=2&cmpB=3'));
+});
+
+test('compare week choices are limited to the selected period', async () => {
+  window.history.replaceState(null, '', '/?viz=compareWeeks&from=3&to=4');
+  fetchBettingData.mockResolvedValue([2, 3, 4, 5].map((week) => (
+    { id: week, week, betNumber: 1, betType: 'A', company: 'bwin', odds: 2, stake: 10, result: 'Win', profitLoss: 10, cumulativeBudget: 100 + week }
+  )));
+  render(<ThemeProvider><BetCast /></ThemeProvider>);
+  const weekChoices = (label) => within(screen.getByLabelText(label)).getAllByRole('option').map((option) => option.textContent);
+  await screen.findByLabelText('Εβδομάδα A');
+  expect(weekChoices('Εβδομάδα A')).toEqual(['Εβδ. A', '3', '4']);
+  expect(weekChoices('Εβδομάδα B')).toEqual(['Εβδ. B', '3', '4']);
+});
+
 test('article presentation keeps the same compact shell for errors and empty selections', async () => {
   window.history.replaceState(null, '', '/?embed=1&presentation=article&viz=budget&from=20&to=20');
   fetchBettingData.mockRejectedValueOnce(new Error('offline'));
