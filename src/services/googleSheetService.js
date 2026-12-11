@@ -126,6 +126,30 @@ export const clearCache = (sourceId = DEFAULT_DATA_SOURCE_ID) => {
 };
 
 // ===========================================================================
+// Page-start prefetch
+// ===========================================================================
+// The entry bundle starts the download before the lazy dashboard chunk arrives. The dashboard's
+// first load takes the prefetched promise over even if it has already settled, so one page load
+// makes one attempt, whether it succeeded, fell back to sample data or failed.
+const prefetchedFreshData = new Map();
+
+export const prefetchBettingData = (sourceId = DEFAULT_DATA_SOURCE_ID) => {
+  const source = resolveDataSource(sourceId);
+  const cached = readCache(source.id);
+  if (cached && !cached.isStale) return;
+  const promise = fetchFreshData(source.id);
+  promise.catch(() => {}); // the dashboard reports failures when it takes the promise over
+  prefetchedFreshData.set(source.id, promise);
+};
+
+const takeFreshData = (sourceId) => {
+  const prefetched = prefetchedFreshData.get(sourceId);
+  if (!prefetched) return fetchFreshData(sourceId);
+  prefetchedFreshData.delete(sourceId);
+  return prefetched;
+};
+
+// ===========================================================================
 // Main fetch function
 // ===========================================================================
 export const fetchBettingData = async (onBackgroundUpdate, sourceId = DEFAULT_DATA_SOURCE_ID) => {
@@ -137,14 +161,14 @@ export const fetchBettingData = async (onBackgroundUpdate, sourceId = DEFAULT_DA
 
   // Stale cache — return immediately, refresh in background
   if (cached && cached.isStale) {
-    fetchFreshData(source.id).then((d) => {
+    takeFreshData(source.id).then((d) => {
       if (d && onBackgroundUpdate) onBackgroundUpdate(d);
     }).catch(() => {});
     return cached.data;
   }
 
   // No cache — must fetch
-  return fetchFreshData(source.id);
+  return takeFreshData(source.id);
 };
 
 const fetchFreshData = async (sourceId = DEFAULT_DATA_SOURCE_ID) => {
