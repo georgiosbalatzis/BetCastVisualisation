@@ -1,0 +1,41 @@
+import React from 'react';
+import { act, render, waitFor } from '@testing-library/react';
+import { ResponsiveContainer } from 'recharts';
+import BetCast from './BetCast';
+import { ThemeProvider } from '../context/ThemeContext';
+
+jest.mock('recharts', () => ({ ...jest.requireActual('recharts'), ResponsiveContainer: jest.fn(() => null) }));
+
+const CSV = [
+  'Εβδομάδα,Ημερομηνίες,Στοίχημα #,Τύπος Στοιχήματος,Εταιρία,Ποντάρισμα,Απόδοση,Αποτέλεσμα,Κέρδος/Ζημιά,Σωρευτικό Budget',
+  '2,1-7/5/2026,,Νικητής αγώνα,Stoiximan,"10,00","2,50",Win,"15,00","115,00"',
+  '3,8-14/5/2026,,Podium,Bwin,"10,00","1,80",Lose,"-10,00","105,00"',
+].join('\n');
+const flush = async () => { for (let i = 0; i < 50; i += 1) await Promise.resolve(); };
+
+beforeEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+  global.fetch = jest.fn(() => Promise.resolve({ ok: true, text: () => Promise.resolve(CSV) }));
+});
+
+afterEach(() => {
+  delete global.fetch;
+  jest.restoreAllMocks();
+});
+
+// React may call BetCast once more before it bails out on unchanged state; what matters is that
+// nothing below it (the chart) renders again.
+test('a refresh that finds the cached rows unchanged does not re-render the chart', async () => {
+  window.history.replaceState(null, '', '/');
+  render(<ThemeProvider><BetCast /></ThemeProvider>);
+  await waitFor(() => expect(ResponsiveContainer).toHaveBeenCalled()); // charts render only with data
+  await act(flush);
+  ResponsiveContainer.mockClear();
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    await flush();
+  });
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  expect(ResponsiveContainer).not.toHaveBeenCalled();
+});

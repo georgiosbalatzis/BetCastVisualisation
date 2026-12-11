@@ -91,24 +91,40 @@ const inFlightFreshDataPromises = new Map();
 
 const scopedCacheKey = (baseKey, sourceId = DEFAULT_DATA_SOURCE_ID) => `${baseKey}_${sourceId}`;
 
+// The rows last read or written per source, with their serialized form. While the stored rows are
+// unchanged, every read (auto-refresh, tab focus) and every identical download hands out the same
+// object, so React sees unchanged state and skips re-rendering the dashboard and its charts.
+const sharedRows = new Map();
+
 const readCache = (sourceId) => {
   try {
     const raw = sessionStorage.getItem(scopedCacheKey(CACHE_KEY, sourceId));
     const ts = sessionStorage.getItem(scopedCacheKey(CACHE_TS_KEY, sourceId));
     if (!raw || !ts) return null;
+    let shared = sharedRows.get(sourceId);
+    if (shared?.raw !== raw) {
+      shared = { raw, data: JSON.parse(raw) };
+      sharedRows.set(sourceId, shared);
+    }
     return {
-      data: JSON.parse(raw),
+      data: shared.data,
       timestamp: parseInt(ts, 10),
       isStale: Date.now() - parseInt(ts, 10) > CACHE_TTL,
     };
   } catch { return null; }
 };
 
+/** Cache a download; returns the rows to hand out (the previous object when nothing changed). */
 const writeCache = (data, sourceId) => {
+  const raw = JSON.stringify(data);
+  const previous = sharedRows.get(sourceId);
+  const rows = previous?.raw === raw ? previous.data : data;
+  sharedRows.set(sourceId, { raw, data: rows });
   try {
-    sessionStorage.setItem(scopedCacheKey(CACHE_KEY, sourceId), JSON.stringify(data));
+    sessionStorage.setItem(scopedCacheKey(CACHE_KEY, sourceId), raw);
     sessionStorage.setItem(scopedCacheKey(CACHE_TS_KEY, sourceId), String(Date.now()));
   } catch {}
+  return rows;
 };
 
 export const getLastFetchedTimestamp = (sourceId = DEFAULT_DATA_SOURCE_ID) => {
@@ -183,14 +199,14 @@ const fetchFreshData = async (sourceId = DEFAULT_DATA_SOURCE_ID) => {
       if (!data.length) throw new Error('No real bets found after filtering');
 
       // Cache
-      writeCache(data, source.id);
+      const rows = writeCache(data, source.id);
 
       if (process.env.NODE_ENV === 'development') {
         console.log(`Loaded ${data.length} real bets from ${source.label}`);
         console.log('First bet:', data[0]);
       }
 
-      return data;
+      return rows;
     } catch (e) {
       console.error('Failed to load:', e);
       if (!source.allowSampleFallback) throw e;

@@ -78,3 +78,35 @@ test('with a stale cache the dashboard shows the cache and gets the prefetched r
   expect(global.fetch).toHaveBeenCalledTimes(1);
 });
 
+// Auto-refresh re-reads the cache every few minutes: unchanged rows must keep their identity so
+// React can skip re-rendering the dashboard and its charts.
+test('reading the same cached download again returns the same rows object', async () => {
+  const first = await service.fetchBettingData(undefined, 'current');
+  const second = await service.fetchBettingData(undefined, 'current');
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  expect(second).toBe(first);
+});
+
+test('a refresh that downloads unchanged rows keeps the rows object and moves the timestamp', async () => {
+  const first = await service.fetchBettingData(undefined, 'current');
+  const firstTimestamp = service.getLastFetchedTimestamp('current');
+  jest.advanceTimersByTime(6 * 60 * 1000);
+  const onBackgroundUpdate = jest.fn();
+  await expect(service.fetchBettingData(onBackgroundUpdate, 'current')).resolves.toBe(first);
+  await flush();
+  expect(global.fetch).toHaveBeenCalledTimes(2);
+  expect(onBackgroundUpdate.mock.calls[0][0]).toBe(first);
+  expect(service.getLastFetchedTimestamp('current')).toBeGreaterThan(firstTimestamp);
+});
+
+test('a refresh that downloads changed rows delivers the new rows', async () => {
+  const first = await service.fetchBettingData(undefined, 'current');
+  global.fetch = jest.fn(() => Promise.resolve({ ok: true, text: () => Promise.resolve(`${CSV}\n2,8-14/5/2026,,Pole,Novibet,"10,00","3,00",Win,"20,00","125,00"`) }));
+  jest.advanceTimersByTime(6 * 60 * 1000);
+  const onBackgroundUpdate = jest.fn();
+  await service.fetchBettingData(onBackgroundUpdate, 'current');
+  await flush();
+  const [refreshed] = onBackgroundUpdate.mock.calls[0];
+  expect(refreshed).not.toBe(first);
+  expect(refreshed).toHaveLength(3);
+});
