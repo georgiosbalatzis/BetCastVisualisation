@@ -5,6 +5,7 @@
 
 import {
   DATA_SOURCES,
+  DEFAULT_DATA_SOURCE_ID,
   normalizeBettingCSV,
   safeNumber,
 } from './bettingDataCore.mjs';
@@ -14,8 +15,6 @@ export { DATA_SOURCES, normalizeBettingCSV, safeNumber };
 // ===========================================================================
 // CORS + Fetch — FAST strategy
 // ===========================================================================
-
-const DEFAULT_DATA_SOURCE_ID = 'current';
 
 const resolveDataSource = (sourceId = DEFAULT_DATA_SOURCE_ID) =>
   DATA_SOURCES[sourceId] || DATA_SOURCES[DEFAULT_DATA_SOURCE_ID];
@@ -91,24 +90,40 @@ const inFlightFreshDataPromises = new Map();
 
 const scopedCacheKey = (baseKey, sourceId = DEFAULT_DATA_SOURCE_ID) => `${baseKey}_${sourceId}`;
 
+// The rows last read or written per source, with their serialized form. While the stored rows are
+// unchanged, every read (auto-refresh, tab focus) and every identical download hands out the same
+// object, so React sees unchanged state and skips re-rendering the dashboard and its charts.
+const sharedRows = new Map();
+
 const readCache = (sourceId) => {
   try {
     const raw = sessionStorage.getItem(scopedCacheKey(CACHE_KEY, sourceId));
     const ts = sessionStorage.getItem(scopedCacheKey(CACHE_TS_KEY, sourceId));
     if (!raw || !ts) return null;
+    let shared = sharedRows.get(sourceId);
+    if (shared?.raw !== raw) {
+      shared = { raw, data: JSON.parse(raw) };
+      sharedRows.set(sourceId, shared);
+    }
     return {
-      data: JSON.parse(raw),
+      data: shared.data,
       timestamp: parseInt(ts, 10),
       isStale: Date.now() - parseInt(ts, 10) > CACHE_TTL,
     };
   } catch { return null; }
 };
 
+/** Cache a download; returns the rows to hand out (the previous object when nothing changed). */
 const writeCache = (data, sourceId) => {
+  const raw = JSON.stringify(data);
+  const previous = sharedRows.get(sourceId);
+  const rows = previous?.raw === raw ? previous.data : data;
+  sharedRows.set(sourceId, { raw, data: rows });
   try {
-    sessionStorage.setItem(scopedCacheKey(CACHE_KEY, sourceId), JSON.stringify(data));
+    sessionStorage.setItem(scopedCacheKey(CACHE_KEY, sourceId), raw);
     sessionStorage.setItem(scopedCacheKey(CACHE_TS_KEY, sourceId), String(Date.now()));
   } catch {}
+  return rows;
 };
 
 export const getLastFetchedTimestamp = (sourceId = DEFAULT_DATA_SOURCE_ID) => {
@@ -126,6 +141,30 @@ export const clearCache = (sourceId = DEFAULT_DATA_SOURCE_ID) => {
 };
 
 // ===========================================================================
+// Page-start prefetch
+// ===========================================================================
+// The entry bundle starts the download before the lazy dashboard chunk arrives. The dashboard's
+// first load takes the prefetched promise over even if it has already settled, so one page load
+// makes one attempt, whether it succeeded, fell back to sample data or failed.
+const prefetchedFreshData = new Map();
+
+export const prefetchBettingData = (sourceId = DEFAULT_DATA_SOURCE_ID) => {
+  const source = resolveDataSource(sourceId);
+  const cached = readCache(source.id);
+  if (cached && !cached.isStale) return;
+  const promise = fetchFreshData(source.id);
+  promise.catch(() => {}); // the dashboard reports failures when it takes the promise over
+  prefetchedFreshData.set(source.id, promise);
+};
+
+const takeFreshData = (sourceId) => {
+  const prefetched = prefetchedFreshData.get(sourceId);
+  if (!prefetched) return fetchFreshData(sourceId);
+  prefetchedFreshData.delete(sourceId);
+  return prefetched;
+};
+
+// ===========================================================================
 // Main fetch function
 // ===========================================================================
 export const fetchBettingData = async (onBackgroundUpdate, sourceId = DEFAULT_DATA_SOURCE_ID) => {
@@ -137,14 +176,14 @@ export const fetchBettingData = async (onBackgroundUpdate, sourceId = DEFAULT_DA
 
   // Stale cache — return immediately, refresh in background
   if (cached && cached.isStale) {
-    fetchFreshData(source.id).then((d) => {
+    takeFreshData(source.id).then((d) => {
       if (d && onBackgroundUpdate) onBackgroundUpdate(d);
     }).catch(() => {});
     return cached.data;
   }
 
   // No cache — must fetch
-  return fetchFreshData(source.id);
+  return takeFreshData(source.id);
 };
 
 const fetchFreshData = async (sourceId = DEFAULT_DATA_SOURCE_ID) => {
@@ -159,14 +198,14 @@ const fetchFreshData = async (sourceId = DEFAULT_DATA_SOURCE_ID) => {
       if (!data.length) throw new Error('No real bets found after filtering');
 
       // Cache
-      writeCache(data, source.id);
+      const rows = writeCache(data, source.id);
 
       if (process.env.NODE_ENV === 'development') {
         console.log(`Loaded ${data.length} real bets from ${source.label}`);
         console.log('First bet:', data[0]);
       }
 
-      return data;
+      return rows;
     } catch (e) {
       console.error('Failed to load:', e);
       if (!source.allowSampleFallback) throw e;
@@ -213,6 +252,13 @@ export const generateSampleData = () => {
 // ===========================================================================
 // Statistics (unchanged — all previous exports preserved)
 // ===========================================================================
+// Odds bands shared by the profit, expected-value and Kelly analyses
+const ODDS_RANGES = [
+  { min: 1.0, max: 1.5, label: '1.00-1.50' }, { min: 1.5, max: 2.0, label: '1.50-2.00' },
+  { min: 2.0, max: 2.5, label: '2.00-2.50' }, { min: 2.5, max: 3.0, label: '2.50-3.00' },
+  { min: 3.0, max: 4.0, label: '3.00-4.00' }, { min: 4.0, max: Infinity, label: '4.00+' },
+];
+
 export const calculateROI = (stake, pl) => stake === 0 ? 0 : (pl / stake) * 100;
 
 export const calculateWeeklySummary = (data) => {
@@ -257,12 +303,7 @@ export const calculateAvgOdds = (data) => {
 };
 
 export const calculateProfitByOddsRange = (data) => {
-  const gs = [
-    { min: 1.0, max: 1.5, label: '1.00-1.50' }, { min: 1.5, max: 2.0, label: '1.50-2.00' },
-    { min: 2.0, max: 2.5, label: '2.00-2.50' }, { min: 2.5, max: 3.0, label: '2.50-3.00' },
-    { min: 3.0, max: 4.0, label: '3.00-4.00' }, { min: 4.0, max: Infinity, label: '4.00+' },
-  ];
-  return gs.map((g) => {
+  return ODDS_RANGES.map((g) => {
     const ir = data.filter((b) => safeNumber(b.odds) >= g.min && safeNumber(b.odds) < g.max);
     const p = ir.reduce((s, b) => s + safeNumber(b.profitLoss), 0);
     return { range: g.label, profit: parseFloat(p.toFixed(2)), count: ir.length, winRate: parseFloat(((ir.length > 0 ? ir.filter((b) => b.result === 'Win').length / ir.length : 0) * 100).toFixed(1)) };
@@ -270,12 +311,7 @@ export const calculateProfitByOddsRange = (data) => {
 };
 
 export const calculateEVByOddsRange = (data) => {
-  const gs = [
-    { min: 1.0, max: 1.5, label: '1.00-1.50' }, { min: 1.5, max: 2.0, label: '1.50-2.00' },
-    { min: 2.0, max: 2.5, label: '2.00-2.50' }, { min: 2.5, max: 3.0, label: '2.50-3.00' },
-    { min: 3.0, max: 4.0, label: '3.00-4.00' }, { min: 4.0, max: Infinity, label: '4.00+' },
-  ];
-  return gs.map((g) => {
+  return ODDS_RANGES.map((g) => {
     const ir = data.filter((b) => safeNumber(b.odds) >= g.min && safeNumber(b.odds) < g.max);
     if (!ir.length) return null;
     const ao = ir.reduce((s, b) => s + safeNumber(b.odds), 0) / ir.length;
@@ -300,12 +336,7 @@ export const addRollingAverage = (budgetData, window = 5) =>
   });
 
 export const calculateKelly = (data, currentBudget) => {
-  const gs = [
-    { min: 1.0, max: 1.5, label: '1.00-1.50' }, { min: 1.5, max: 2.0, label: '1.50-2.00' },
-    { min: 2.0, max: 2.5, label: '2.00-2.50' }, { min: 2.5, max: 3.0, label: '2.50-3.00' },
-    { min: 3.0, max: 4.0, label: '3.00-4.00' }, { min: 4.0, max: Infinity, label: '4.00+' },
-  ];
-  return gs.map((g) => {
+  return ODDS_RANGES.map((g) => {
     const ir = data.filter((b) => safeNumber(b.odds) >= g.min && safeNumber(b.odds) < g.max);
     if (ir.length < 3) return null; // lowered min sample since you have few bets
     const avgOdds = ir.reduce((s, b) => s + safeNumber(b.odds), 0) / ir.length;

@@ -24,6 +24,8 @@
     <meta name="twitter:image" content="%REACT_APP_CANONICAL_URL%brand/f1s-og-default.jpg" />
     <link rel="apple-touch-icon" href="%PUBLIC_URL%/brand/apple-touch-icon.png" />
     <link rel="manifest" href="%PUBLIC_URL%/manifest.json" />
+    <!-- The betting sheet CSV is fetched (CORS, no credentials) from docs.google.com as soon as the entry bundle runs. -->
+    <link rel="preconnect" href="https://docs.google.com" crossorigin />
     <!-- Resolve the theme before styles can paint; see docs/theme.md. -->
     <script src="%PUBLIC_URL%/theme-init.js"></script>
     <!-- Barlow Condensed 600/700 and IBM Plex Sans 400–700, self-hosted: the same files Google Fonts serves. -->

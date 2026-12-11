@@ -33,3 +33,9 @@ test.each([
 ])('rejects invalid table selection %#', (selection, error) => {
   expect(() => normalizeTableSelection(selection)).toThrow(error);
 });
+
+test('bookmaker names are normalised to one key per bookmaker, misspellings included', () => {
+  const csv = ['Εβδομάδα,Εταιρία,Ποντάρισμα,Απόδοση,Αποτέλεσμα,Κέρδος/Ζημιά,Σωρευτικό Budget',
+    ...['Stoximan', 'Stoiximan', ' Inter wetten ', 'Intervetten', 'Pamestoixima'].map((company) => `1,${company},10,2,Win,10,110`)].join('\n');
+  expect(normalizeBettingCSV(csv).map((row) => row.company)).toEqual(['stoiximan', 'stoiximan', 'interwetten', 'interwetten', 'Pamestoixima']);
+});

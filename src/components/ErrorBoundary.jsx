@@ -1,4 +1,5 @@
 import React from 'react';
+import { ArticleHeader, fullAppHref } from './ArticlePresentation';
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -21,15 +22,11 @@ class ErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       if (this.props.articlePresentation) {
-        const url = new URL(window.location.href);
-        url.searchParams.delete('embed');
-        url.searchParams.delete('presentation');
-        url.searchParams.delete('theme');
         return (
           <main className="main-content main-content--article-presentation">
-            <header className="article-presentation__header"><p className="article-presentation__brand">BETCAST <span aria-hidden="true">·</span> F1 STORIES</p><h1>Η ανάλυση δεν είναι διαθέσιμη</h1></header>
+            <ArticleHeader title="Η ανάλυση δεν είναι διαθέσιμη" />
             <div className="inline-error" role="alert"><p>Παρουσιάστηκε σφάλμα κατά την εμφάνιση. Δοκιμάστε ξανά.</p><button className="export-btn" onClick={this.handleRetry}>Επανάληψη</button></div>
-            <footer className="article-presentation__footer"><a href={`${url.pathname}${url.search}`} target="_blank" rel="noopener noreferrer">Άνοιγμα BetCast ↗</a></footer>
+            <footer className="article-presentation__footer"><a href={fullAppHref()} target="_blank" rel="noopener noreferrer">Άνοιγμα BetCast ↗</a></footer>
           </main>
         );
       }

@@ -1,5 +1,7 @@
-import { parseLoadingMetadata } from './components/loadingMetadata';
+import { VIZ_OPTIONS, articleScope, parseLoadingMetadata } from './components/loadingMetadata';
 import LoadingDashboard from './components/LoadingDashboard';
+import { ArticleLoading, fullAppHref } from './components/ArticlePresentation';
+import { EMBED_PARAM, isEmbedParamOn } from './embed';
 import React, { Suspense, lazy } from 'react';
 import './App.css';
 import { ThemeProvider } from './context/ThemeContext';
@@ -30,20 +32,17 @@ const lazyWithRetry = (importer, key) => lazy(async () => {
 
 const BettingVisualizations = lazyWithRetry(() => import('./components/BetCast'), 'betcast_chunk_retry');
 
-const EMBED_PARAM = 'embed';
-const isTruthyParam = (value) => value != null && !['0', 'false', 'no', 'off'].includes(String(value).toLowerCase());
 const getEmbedMode = () => {
   if (typeof window === 'undefined') return false;
-  const params = new URLSearchParams(window.location.search);
-  const embedValue = params.get(EMBED_PARAM);
-  if (embedValue != null) return isTruthyParam(embedValue);
+  const embedValue = new URLSearchParams(window.location.search).get(EMBED_PARAM);
+  if (embedValue != null) return isEmbedParamOn(embedValue);
   return window.self !== window.top;
 };
 
 const getArticlePresentation = () => {
   if (typeof window === 'undefined') return false;
   const params = new URLSearchParams(window.location.search);
-  return isTruthyParam(params.get('embed')) && params.get('presentation') === 'article';
+  return isEmbedParamOn(params.get(EMBED_PARAM)) && params.get('presentation') === 'article';
 };
 
 function AppContent({ embedded, articlePresentation }) {
@@ -66,28 +65,12 @@ function AppContent({ embedded, articlePresentation }) {
 }
 
 function VisualizationFallback({ embedded, articlePresentation }) {
+  const metadata = parseLoadingMetadata(typeof window === 'undefined' ? '' : window.location.search);
   if (articlePresentation) {
-    const params = new URLSearchParams(window.location.search);
-    const from = params.get('from');
-    const to = params.get('to');
-    const week = params.get('week');
-    const scope = [params.get('season') === 'lastYear' ? 'Πέρσι' : params.get('season') || 'Φέτος'];
-    if (from || to) scope.push(from && to ? `Εβδ. ${from}–${to}` : from ? `Από εβδ. ${from}` : `Έως εβδ. ${to}`);
-    if (week) scope.push(`Εβδ. ${week}`);
-    if (!from && !to && !week) scope.push('Όλες οι εβδομάδες');
-    const title = ({ budget: 'Εξέλιξη Budget', weeklyProfit: 'Εβδομ. Κέρδη', winLossRatio: 'Νίκες/Ήττες', oddsDistribution: 'Αποδόσεις', profitByOdds: 'Κέρδος ανά απόδοση', evTracking: 'Αναμενόμενη αξία', kelly: 'Kelly', betSize: 'Ποντάρισμα', winRateByWeek: 'Ποσοστό νικών', weeklyROI: 'Εβδομ. ROI', cumulativeROI: 'Συνολ. ROI', compareWeeks: 'Σύγκριση', dataTable: 'Πίνακας' })[params.get('viz') || 'budget'] || 'Ανάλυση στοιχημάτων';
-    const fullAppUrl = new URL(window.location.href);
-    ['embed', 'presentation', 'theme'].forEach((key) => fullAppUrl.searchParams.delete(key));
-    return (
-      <main className="main-content main-content--article-presentation" aria-busy="true">
-        <header className="article-presentation__header"><p className="article-presentation__brand">BETCAST <span aria-hidden="true">·</span> F1 STORIES</p><h1>{title}</h1><p className="article-presentation__scope">{scope.join(' · ')}</p></header>
-        <p role="status" className="state-copy">Φόρτωση στοιχημάτων…</p>
-        <div className="skeleton skeleton-chart" />
-        <footer className="article-presentation__footer"><a href={`${fullAppUrl.pathname}${fullAppUrl.search}`} target="_blank" rel="noopener noreferrer">Άνοιγμα BetCast ↗</a></footer>
-      </main>
-    );
+    const title = VIZ_OPTIONS.find((option) => option.id === metadata.selectedViz).name;
+    return <ArticleLoading title={title} scope={articleScope(metadata)} href={fullAppHref()} />;
   }
-  return <LoadingDashboard embedded={embedded} {...parseLoadingMetadata(typeof window === 'undefined' ? '' : window.location.search)} />;
+  return <LoadingDashboard embedded={embedded} {...metadata} />;
 }
 
 function App() {

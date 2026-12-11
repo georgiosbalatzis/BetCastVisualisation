@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback } from 'react';
+import { ARTICLE_ORIGINS, EMBED_PARAM, isEmbedParamOn } from '../embed';
 
 /**
  * Theme mode can be 'dark', 'light', or 'auto' (follows OS preference).
@@ -40,10 +41,8 @@ const isHostThemeRequest = () => {
   const params = new URLSearchParams(window.location.search);
   return params.get('theme') === 'host'
     && params.get('presentation') === 'article'
-    && ['1', 'true', 'yes', 'on'].includes(String(params.get('embed') || '').toLowerCase());
+    && isEmbedParamOn(params.get(EMBED_PARAM));
 };
-
-const isApprovedArticleOrigin = (origin) => origin === 'https://f1-stories.gr' || origin === 'https://www.f1-stories.gr';
 
 /** Store an explicit choice; the legacy key goes only once the shared key is written */
 const saveMode = (mode) => {
@@ -108,7 +107,7 @@ export const ThemeProvider = ({ children }) => {
   useEffect(() => {
     if (!hostThemeRequested || window.parent === window) return undefined;
     const onMessage = (event) => {
-      if (event.source !== window.parent || !isApprovedArticleOrigin(event.origin)) return;
+      if (event.source !== window.parent || !ARTICLE_ORIGINS.has(event.origin)) return;
       const data = event.data;
       if (!data || typeof data !== 'object' || Array.isArray(data)) return;
       const keys = Object.keys(data).sort().join(',');
