@@ -1,4 +1,4 @@
-// Anti-flicker: apply theme class BEFORE React mounts to prevent flash. Loaded blocking in <head> and again at the top of <body>
+// Sets the theme class before the first paint, so the page never flashes the wrong theme. Loaded blocking in <head> and again at the top of <body>
 // in public/index.html (an external file, so a strict Content-Security-Policy needs no 'unsafe-inline').
 // Same order as src/context/ThemeContext.js (docs/theme.md): ?theme=light|dark (this view only)
 // → "f1stories-theme" (light, dark, or auto = follow the OS, left as stored) → auto.

@@ -1,4 +1,4 @@
-// Canonical assembly target; ordinary development and standalone builds remain unchanged.
+// The build f1-stories.gr serves from /betcast/. `npm run build` stays the standalone build.
 import { spawnSync } from 'node:child_process';
 const result = spawnSync('npm', ['run', 'build'], {
   stdio: 'inherit',

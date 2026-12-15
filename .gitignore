@@ -12,10 +12,9 @@
 /build
 /build-legacy
 
-# Local IDE configuration and generated visual audit evidence
+# Local IDE configuration and script output
 /.idea/
-/artifacts/visual-rework/
-/artifacts/article-snapshots/
+/artifacts/
 
 # Stale CRA output must not be copied into the source root
 /static/

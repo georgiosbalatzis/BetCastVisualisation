@@ -6,7 +6,7 @@
     "sourceManifest": "docs/design-tokens.json",
     "synced": "2026-10-03",
     "sourceHead": "2523a16a9de82d463428f4d9b46aeb226c840637",
-    "sourceState": "Priority 4A committed snapshot; source CSS and manifest match sourceHead",
+    "sourceState": "Source CSS and manifest as of sourceHead",
     "sha256": {
       "styles/editorial.css": "f900e1bb30797c2e3904bc11fde7de15bd9f395a69b93e9b8791de6f5d19a5ef",
       "docs/design-tokens.json": "bd2557ada2f78a79d8ebf897652276f57f40c9263c5f08df5b5f5cfc639f8b92"

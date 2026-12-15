@@ -1,5 +1,4 @@
-/* Local mirror of f1StoriesPage/styles/editorial.css core tokens.
-   See docs/design-tokens.md; theme resolution/persistence is unchanged. */
+/* A local copy of the F1 Stories core tokens; see docs/design-tokens.md. */
 :root, .dark-mode {
   --bg-base: #1b1a19;
   --bg-surface: #242321;
@@ -11,13 +10,13 @@
   --signal: #ed4c32;
   --accent-hover: #ff947f;
   --accent-contrast: #20251f;
-  /* Product/data inks deliberately retain the pre-migration palette. */
+  /* Data-series colours, kept separate from the interface colours. */
   --chart-accent: #ff826b;
   --chart-muted: #bcb8b0;
   --chart-reference: #eee7dc;
   --success: #70bd91;
   --error: #f17b75;
-  --font-body: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-body: 'IBM Plex Sans', 'IBM Plex Sans Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-brand: 'Barlow Condensed', 'IBM Plex Sans', sans-serif;
   --gutter: 22px;
   --content-width: 1476px;
@@ -39,7 +38,7 @@
   --signal: #ed4c32;
   --accent-hover: #8e281a;
   --accent-contrast: #f2eee4;
-  /* Product/data inks deliberately retain the pre-migration palette. */
+  /* Data-series colours, kept separate from the interface colours. */
   --chart-accent: #a82e1c;
   --chart-muted: #5b6256;
   --chart-reference: #20251f;

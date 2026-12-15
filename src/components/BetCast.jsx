@@ -85,11 +85,10 @@ const WeeklyProfitLegend = () => (
   </div>
 );
 
-// CSV export — includes betType column
+// CSV export
 const exportCSV = (data, fn = 'betcast_export.csv') => { const h = ['#', 'Εβδομάδα', 'Στοίχημα', 'Τύπος', 'Εταιρία', 'Αποδόσεις', 'Ποντάρισμα (€)', 'Αποτέλεσμα', 'Κέρδος/Ζημία (€)', 'Budget (€)']; const r = data.map((b) => [b.id, b.week, b.betNumber, b.betType || '', b.company || '', safeNumber(b.odds).toFixed(2), safeNumber(b.stake).toFixed(2), b.result === 'Win' ? 'Νίκη' : 'Ήττα', safeNumber(b.profitLoss).toFixed(2), safeNumber(b.cumulativeBudget).toFixed(2)]); const csv = [h.join(','), ...r.map((x) => x.join(','))].join('\n'); const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fn; a.click(); };
 
-// Viz options
-
+// Table columns
 const TABLE_COLS = [
   { key: 'id', label: '#', align: 'center' }, { key: 'week', label: 'Εβδ.', align: 'center' },
   { key: 'betNumber', label: 'Στ.', align: 'center' },
@@ -100,7 +99,7 @@ const TABLE_COLS = [
   { key: 'profitLoss', label: 'Κέρδος/Ζημία', align: 'right' }, { key: 'cumulativeBudget', label: 'Budget', align: 'right' },
 ];
 const ROWS_PP = 15;
-const AUTO_REFRESH_MS = 3 * 60 * 1000; // #13 — 3 min
+const AUTO_REFRESH_MS = 3 * 60 * 1000;
 const DATA_SOURCE_PARAM = 'season';
 const EMBED_MIN_HEIGHT = 960;
 const EMBED_TITLE = 'BetCast F1 Stories';
@@ -192,12 +191,12 @@ const ExpectedValueChart = memo(function ExpectedValueChart({ evData, reduceMoti
   return (<div className="card mb-section"><h3 className="card-chart-title">{rendererTitles.evTracking}</h3><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><BarChart data={evData}><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis interval={0} tickLine={false} dataKey="range" tick={<CompactRangeTick />} height={42} /><YAxis width={48} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} formatter={(v) => [`${v}%`]} /><Legend iconType="plainline" iconSize={14} wrapperStyle={{ fontSize: 12, paddingTop: 12 }} /><Bar dataKey="impliedProb" name="Υπονοούμενη πιθανότητα" fill={C.neutral} fillOpacity={0.5} radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion} /><Bar dataKey="actualWinRate" name="Πραγματική πιθανότητα" fill={C.win} radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion} /></BarChart></ResponsiveContainer></div><div className="ev-differences"><p className="ev-differences__label">Διαφορά πραγματικής − υπονοούμενης πιθανότητας (ποσοστιαίες μονάδες)</p>{evData.map((d) => <div className="ev-difference" key={d.range}><span>{d.range}</span><strong className={d.edge >= 0 ? 'cell-win' : 'cell-lose'}>{d.edge >= 0 ? '+' : ''}{d.edge} π.μ.</strong></div>)}</div></div>);
 });
 
-// #4 — Kelly
+// Kelly
 const KellyView = memo(function KellyView({ kellyData, lastBudget, varianceStats }) {
   return (<div className="card mb-section"><h3 className="card-chart-title">{rendererTitles.kelly}</h3>{kellyData.length === 0 ? <div className="empty-state"><p>Χρειάζονται τουλάχιστον 5 στοιχήματα ανά εύρος αποδόσεων.</p></div> : (<><p className="table-scroll-hint">Κύλιση για όλα τα στοιχεία</p><div className="data-table-wrap" tabIndex={0} role="region" aria-label="Πίνακας Kelly με οριζόντια κύλιση"><table className="data-table kelly-table kelly-table--desktop"><thead><tr><th>Αποδόσεις</th><th>Μ.Ο.</th><th>Ποσοστό νικών</th><th>Kelly %</th><th>Ποντάρισμα ({lastBudget.toFixed(0)}€)</th><th>Δείγμα</th></tr></thead><tbody>{kellyData.map((d) => (<tr key={d.range}><td>{d.range}</td><td>{d.avgOdds}</td><td>{d.winProb}%</td><td>{d.kellyPct}%</td><td><strong>{d.suggestedStake}€</strong></td><td>{d.sampleSize}</td></tr>))}</tbody></table><table className="data-table kelly-table kelly-table--mobile"><thead><tr><th>Αποδόσεις</th><th>Ποντάρισμα ({lastBudget.toFixed(0)}€)</th><th>Kelly %</th><th>Μ.Ο.</th><th>Ποσοστό νικών</th></tr></thead><tbody>{kellyData.map((d) => (<tr key={d.range}><td>{d.range}</td><td><strong>{d.suggestedStake}€</strong></td><td>{d.kellyPct}%</td><td>{d.avgOdds}</td><td>{d.winProb}%</td></tr>))}</tbody></table></div></>)}<div className="streaks-row" style={{ marginTop: '0.5rem' }}><span className="streak-badge">Τυπική απόκλιση Κέρδος/Ζημία: {varianceStats.stdDev}€</span><span className="streak-badge">Μ.Ο. Κέρδος/Ζημία: {varianceStats.mean}€</span></div></div>);
 });
 
-// #7 — Bet size analysis
+// Bet size
 const BetSizeChart = memo(function BetSizeChart({ betSizeData, reduceMotion }) {
   return (<div className="card mb-section"><h3 className="card-chart-title">{rendererTitles.betSize}</h3>{betSizeData.length <= 1 ? <div className="empty-state"><p>Χρειάζονται διαφορετικά ποσά ποντάρισματος για ανάλυση.</p><p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Σταθερό ποντάρισμα: {formatMoney(betSizeData[0]?.stake ?? 10)} | Μ.Ο. Κέρδος/Ζημία: {formatMoney(betSizeData[0]?.avgPL ?? 0, true)} | Ποσοστό νικών: {formatPercent(betSizeData[0]?.winRate ?? 0)}</p></div> : (<div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><BarChart data={betSizeData}><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis minTickGap={26} tickLine={false} dataKey="stake" height={52} label={{ value: 'Ποντάρισμα (€)', position: 'insideBottom', offset: 0 }} /><YAxis width={56} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}€`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} formatter={formatChartMetric} /><Bar dataKey="avgPL" name="Μ.Ο. Κέρδος/Ζημία" radius={[1, 1, 0, 0]} isAnimationActive={!reduceMotion}>{betSizeData.map((e, i) => <Cell key={i} fill={e.avgPL >= 0 ? C.profit : C.loss} />)}</Bar></BarChart></ResponsiveContainer></div>)}</div>);
 });
@@ -214,7 +213,7 @@ const CumulativeRoiChart = memo(function CumulativeRoiChart({ cumRoi, reduceMoti
   return (<div className="card mb-section"><h3 className="card-chart-title">{rendererTitles.cumulativeROI}</h3><div className="chart-wrapper"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={cumRoi}><defs><linearGradient id="gR" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={C.budgetLine} stopOpacity={0.8} /><stop offset="95%" stopColor={C.budgetLine} stopOpacity={0} /></linearGradient></defs><CartesianGrid strokeDasharray="2 4" vertical={false} /><XAxis minTickGap={26} tickLine={false} dataKey="week" /><YAxis width={48} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} /><Tooltip wrapperStyle={{ maxWidth: 'calc(100vw - 56px)' }} content={<CumulativeRoiTooltip />} /><ReferenceLine y={0} stroke={C.darkGray} strokeDasharray="5 5" /><Area type="monotone" dataKey="roi" name="ROI%" stroke={C.budgetLine} strokeWidth={2} fillOpacity={0.07} fill={C.budgetLine} isAnimationActive={!reduceMotion} /></ComposedChart></ResponsiveContainer></div></div>);
 });
 
-// #11 — Compare weeks
+// Compare weeks
 const CompareWeeks = memo(function CompareWeeks({ filteredSummary, cmpWeekA, cmpWeekB, updateCompareWeekA, updateCompareWeekB }) {
   const wA = filteredSummary.find((w) => w.week === cmpWeekA);
   const wB = filteredSummary.find((w) => w.week === cmpWeekB);
@@ -232,7 +231,7 @@ const CompareWeeks = memo(function CompareWeeks({ filteredSummary, cmpWeekA, cmp
   </div>);
 });
 
-// Data table — now includes betType column + week filter
+// Data table, filtered to the highlighted week when there is one
 const DataTable = memo(function DataTable({ sortedTable, paged, totalPages, tablePage, setTablePage, sortCol, sortDir, handleSort, highlightedWeek, setHighlightedWeek, allWeeks, dataSource, isArticlePresentation }) {
   return (
     <div className="card mb-section">
@@ -306,7 +305,6 @@ const DataTable = memo(function DataTable({ sortedTable, paged, totalPages, tabl
   );
 });
 
-// ============================================================================
 const BettingVisualizations = ({ embedded = false, articlePresentation = false }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -405,7 +403,7 @@ const BettingVisualizations = ({ embedded = false, articlePresentation = false }
     return () => { cancelled = true; };
   }, [refreshData]);
 
-  // #13 — Auto-refresh interval
+  // Refresh every three minutes while the page is visible
   useEffect(() => {
     const refreshIfVisible = () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
@@ -424,7 +422,7 @@ const BettingVisualizations = ({ embedded = false, articlePresentation = false }
     };
   }, [refreshData]);
 
-  // #2 — URL deep-linking: state is read from the URL in the first render; write on state change
+  // State is read from the URL in the first render and written back to it on every change
   useEffect(() => {
     const query = buildQueryString({ selectedViz, dataSource, weekFrom, weekTo, highlightedWeek, cmpWeekA, cmpWeekB, embedded, articlePresentation: isArticlePresentation, themeMode, isDarkMode });
     window.history.replaceState(null, '', `${window.location.pathname}${query}`);
@@ -463,7 +461,7 @@ const BettingVisualizations = ({ embedded = false, articlePresentation = false }
   const updateCompareWeekA = useCallback((value) => startTransition(() => setCmpWeekA(value)), []);
   const updateCompareWeekB = useCallback((value) => startTransition(() => setCmpWeekB(value)), []);
 
-  // #8 — Scroll to chart on tab change
+  // Changing the view scrolls to the chart
   const changeViz = useCallback((id) => {
     startTransition(() => {
       setSelectedViz(id);
@@ -472,7 +470,7 @@ const BettingVisualizations = ({ embedded = false, articlePresentation = false }
     if (!embedded) setTimeout(() => chartRef.current?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' }), 100);
   }, [embedded, reduceMotion]);
 
-  // #10 — Swipe gestures
+  // Swipe left or right to change the view
   const onTouchStart = useCallback((e) => { touchStartX.current = isArticlePresentation || e.target.closest?.('.data-table-wrap, select, button, input') ? null : e.touches[0].clientX; }, [isArticlePresentation]);
   const onTouchEnd = useCallback((e) => {
     if (e.target.closest?.('.data-table-wrap')) { touchStartX.current = null; return; }

@@ -1,68 +1,31 @@
 # Article table snapshots
 
-`scripts/export-article-table.mjs` creates a version 1 JSON snapshot for the
-F1 Stories article builder. It normalizes the full source CSV with the same pure
-pipeline used by BetCast, then applies the URL's inclusive `from`/`to` filters
-and intersects them with `week`. IDs, weekly bet numbers, and cumulative Budget
-therefore remain those of the complete source dataset.
+An F1 Stories article that lists a week's bets shows them as a plain HTML table, built from a JSON snapshot of the sheet rather than an iframe. `scripts/export-article-table.mjs` writes that snapshot.
 
-The exporter accepts only `viz=dataTable` URLs at the approved GitHub Pages
-BetCast path or the reviewed `https://f1stories.gr/betcast/` path. It supports
-the configured `current` and `lastYear` source aliases. The verified season
-label is supplied by the editor; it is not inferred from a moving alias.
-
-For a repeatable, offline capture from a supplied CSV file:
+The exporter takes the article's BetCast link, which must be a `viz=dataTable` URL on `https://f1-stories.gr/betcast/` (or the old github.io address). It reads the full season with the same code as the dashboard, then applies the link's `from`, `to` and `week` filters. Bet IDs, weekly bet numbers and the running budget therefore match what BetCast shows for the whole season. The season label is written by the editor; it is not taken from `current` or `lastYear`, which move every year.
 
 ```sh
 npm run export:article-table -- \
-  --url 'https://georgiosbalatzis.github.io/BetCastVisualisation/?viz=dataTable&season=current&week=16&embed=1&theme=dark' \
-  --id 20261002J-week16 \
-  --season-label 'Verified season label' \
-  --csv ./path/to/verified-season.csv
+  --url 'https://f1-stories.gr/betcast/?viz=dataTable&season=current&week=16' \
+  --id 20261002J \
+  --season-label '2026' \
+  --csv ./path/to/season.csv
 ```
 
-For a direct capture of the configured public sheet, omit `--csv`. The direct
-Google Sheets export has a 15-second timeout and fails on HTTP, network, CSV,
-or normalization errors. It never calls BetCast's sample-data fallback. Both
-forms write to the ignored path
-`artifacts/article-snapshots/<snapshot-id>.json` unless `--out` is supplied.
+Leave out `--csv` to download the sheet directly. The download times out after 15 seconds and stops on any HTTP, network or CSV error; it never falls back to the dashboard's sample data. The snapshot goes to `artifacts/article-snapshots/<id>.json` unless you pass `--out`.
 
-The ID must be 1–80 ASCII letters, digits, underscores, or hyphens and cannot
-contain path separators. Replacing an existing snapshot requires `--overwrite`;
-the exporter validates the new snapshot before atomically replacing the old
-file and prints the before/after row counts. A normal application or article
-build does not refresh a snapshot.
+IDs are 1–80 letters, digits, underscores or hyphens. Replacing an existing snapshot needs `--overwrite`; the new file is validated first, and the command prints the row counts before and after.
 
-The snapshot's `capturedAt` is the actual export time. It records the resolved
-sheet and tab plus a SHA-256 digest of the exact CSV bytes. A CSV supplied by an
-editor is labeled `provided-csv`; a direct sheet export is labeled
-`verified-sheet`. A capture made now does not prove which data an older article
-displayed when it was first published. Historical reconstruction needs a
-verified historical CSV and must not backdate `capturedAt`.
+Each snapshot records when it was captured, which sheet and tab it came from, and a SHA-256 of the CSV. A CSV you supply is labelled `provided-csv` and a direct download `verified-sheet`. A capture made today does not show what an older article displayed when it was published: rebuilding an old table needs the CSV from that time, and `capturedAt` must not be backdated.
 
-Example fixture validation, without network access:
+## Adding a snapshot to an article
 
-```sh
-node --test scripts/export-article-table.test.mjs
-npm test -- --watchAll=false --runInBand
-```
-
-## Add the snapshot to an F1 Stories article
-
-For the week-16 article at `20261002J`, copy its existing BetCast query as the
-export URL, verify the season label against the source, and export the pinned
-CSV rows. Then copy `artifacts/article-snapshots/20261002J-week16.json` into
-`f1StoriesPage/blog-module/betcast-snapshots/` (create the directory if needed)
-and add this standalone line to
-that article's `source.txt` where the selections belong:
+Copy the JSON file to `data/betcast-snapshots/` in the F1 Stories repository and put this line in the article's `source.txt` where the table belongs:
 
 ```text
-BETCAST:20261002J-week16
+BETCAST:20261002J
 ```
 
-Build the article with `npm run build:blog` in the F1 Stories checkout and
-review its generated `article.html`; do not edit that output by hand. The host
-does not request BetCast JavaScript or Google Sheets to display the table. To
-update a pinned snapshot later, export again with `--overwrite`, review the row
-summary and capture date, and commit the JSON change deliberately. A current
-capture is not a reconstruction of the article's original publication data.
+Run `npm run build:blog` there and check the generated article. The table needs no BetCast JavaScript and no request to Google Sheets. To change a table later, export again with `--overwrite`, check the row counts and capture date, and commit the new JSON.
+
+`node --test scripts/export-article-table.test.mjs` tests the exporter against a fixture, without network access.

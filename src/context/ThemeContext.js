@@ -16,10 +16,6 @@ export const LEGACY_THEME_STORAGE_KEY = 'betcast_theme';
 
 const isMode = (value) => value === 'dark' || value === 'light' || value === 'auto';
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 /** Read the OS / browser preference */
 const getSystemPrefersDark = () =>
   window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ?? true;
@@ -60,10 +56,6 @@ const applyBodyClass = (isDark) => {
   if (icon) icon.href = icon.getAttribute(isDark ? 'data-dark' : 'data-light');
 };
 
-// ---------------------------------------------------------------------------
-// Context
-// ---------------------------------------------------------------------------
-
 const ThemeContext = createContext({
   mode: 'auto',       // 'dark' | 'light' | 'auto'
   isDark: true,        // resolved boolean
@@ -72,10 +64,6 @@ const ThemeContext = createContext({
 });
 
 export const useTheme = () => useContext(ThemeContext);
-
-// ---------------------------------------------------------------------------
-// Provider
-// ---------------------------------------------------------------------------
 
 export const ThemeProvider = ({ children }) => {
   const [mode, setModeState] = useState(getSavedMode);
@@ -87,12 +75,12 @@ export const ThemeProvider = ({ children }) => {
     ? hostTheme === 'dark'
     : mode === 'auto' ? systemDark : mode === 'dark';
 
-  // ---- Apply before paint so the initial theme matches the OS/user preference ----
+  // Apply before paint so the first frame already has the right theme
   useLayoutEffect(() => {
     applyBodyClass(isDark);
   }, [isDark]);
 
-  // ---- Listen for OS preference changes ----
+  // Follow OS changes while the preference is auto
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
     if (!mq?.addEventListener) return;
@@ -118,14 +106,14 @@ export const ThemeProvider = ({ children }) => {
     return () => window.removeEventListener('message', onMessage);
   }, [hostThemeRequested]);
 
-  // ---- Explicit choices are the only writes: never on load or from ?theme= ----
+  // Only an explicit choice is stored: never on load or from ?theme=
   const setMode = useCallback((m) => {
     if (!isMode(m)) return;
     saveMode(m);
     setModeState(m);
   }, []);
 
-  // ---- Toggle from the currently resolved theme ----
+  // The toggle switches away from the theme on screen
   const toggle = useCallback(() => setMode(isDark ? 'light' : 'dark'), [isDark, setMode]);
 
   return (

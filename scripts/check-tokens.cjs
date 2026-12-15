@@ -1,4 +1,4 @@
-// Local snapshot only: no sibling repository, network or CSS dependency required.
+// Checks src/App.css against docs/design-tokens.json. Needs no network and no F1 Stories checkout.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -19,4 +19,4 @@ for (const [theme, selector] of [['dark', ':root, .dark-mode'], ['light', '.ligh
 for (const [token, value] of Object.entries(manifest.shared)) assert.equal(shared[token], value, token);
 for (const [alias, token] of Object.entries(manifest.aliases)) assert.equal(shared[alias], `var(${token})`, alias);
 assert.match(css, /:focus-visible\s*\{\s*outline: 2px solid var\(--accent\); outline-offset: 5px;/);
-console.log('BetCast tokens synchronized: canonical light/dark primitives, aliases, fixed-paper helpers and preserved data inks.');
+console.log('Tokens match docs/design-tokens.json.');
