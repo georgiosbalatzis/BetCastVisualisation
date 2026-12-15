@@ -16,7 +16,7 @@
   --chart-reference: #eee7dc;
   --success: #70bd91;
   --error: #f17b75;
-  --font-body: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-body: 'IBM Plex Sans', 'IBM Plex Sans Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-brand: 'Barlow Condensed', 'IBM Plex Sans', sans-serif;
   --gutter: 22px;
   --content-width: 1476px;

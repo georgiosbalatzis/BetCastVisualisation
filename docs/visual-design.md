@@ -4,7 +4,7 @@ BetCast uses the F1 Stories typography, warm palettes, thin rules and plain cont
 
 ## Type, colour and spacing
 
-- IBM Plex Sans for Greek text and numbers; Barlow Condensed for the brand.
+- IBM Plex Sans for Greek text and numbers; Barlow Condensed for the brand. Until IBM Plex Sans loads, text uses Arial scaled to the same widths (`public/fonts/fonts.css`), so lines do not rewrap when the font swaps in.
 - Dark page/surface `#1b1a19` / `#242321`, text/muted `#eee8db` / `#b6bbac`, accent `#ff775f`.
 - Light page/surface `#f2eee4` / `#e9e3d6`, text/muted `#20251f` / `#5b6256`, accent `#a82e1c`.
 - Chart axes, grids and tooltips use the general UI colours; data series have their own tokens. See [design tokens](design-tokens.md).
@@ -47,4 +47,4 @@ npm run build:f1stories
 PUPPETEER_MODULE=/absolute/path/to/puppeteer-core CHROME_PATH=/path/to/chrome npm run test:layout-shift
 ```
 
-`BUILD_DIR` selects another build and `LAYOUT_SHIFT_REPORT` the JSON report. The check is not part of `npm test`. The first page a cold browser opens sometimes shows one small shift in the metrics before the data arrive, so rerun a single failure before investigating it.
+`BUILD_DIR` selects another build and `LAYOUT_SHIFT_REPORT` the JSON report. The check is not part of `npm test`.
