@@ -1,7 +1,5 @@
-/**
- * Google Sheets Betting Data Service
- * FIXED: Correct sheet ID, fast CORS strategy, empty row filtering.
- */
+// Loads the bets from the public Google Sheets, caches them for the browser session and computes
+// the statistics behind each analysis.
 
 import {
   DATA_SOURCES,
@@ -12,41 +10,30 @@ import {
 
 export { DATA_SOURCES, normalizeBettingCSV, safeNumber };
 
-// ===========================================================================
-// CORS + Fetch — FAST strategy
-// ===========================================================================
-
 const resolveDataSource = (sourceId = DEFAULT_DATA_SOURCE_ID) =>
   DATA_SOURCES[sourceId] || DATA_SOURCES[DEFAULT_DATA_SOURCE_ID];
 
-// Multiple URL strategies — try fastest first
+// Two export endpoints for the same tab, tried in order.
 const buildURLs = (source) => [
-  // Strategy 1: Direct export (works if sheet is shared with "Anyone with link")
   `https://docs.google.com/spreadsheets/d/${source.sheetId}/export?format=csv${source.gid ? `&gid=${source.gid}` : ''}`,
-  // Strategy 2: gviz endpoint (often faster, returns CSV)
   `https://docs.google.com/spreadsheets/d/${source.sheetId}/gviz/tq?tqx=out:csv${source.gid ? `&gid=${source.gid}` : ''}`,
 ];
 
-// CORS proxies as fallback — only used if direct fetch fails
+// Used only when Google refuses the browser's direct request.
 const CORS_PROXIES = [
   (url) => `https://corsproxy.io/?${encodeURIComponent(url)}`,
   (url) => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
 ];
 
-/**
- * Fast fetch strategy:
- * 1. Try direct URLs (no proxy) — these work if the sheet is properly shared
- * 2. If CORS blocks them, try each proxy with a SHORT timeout (5s)
- * 3. Total max time: ~15s instead of 41s
- */
+// Tries each endpoint directly (8 s each), then through each proxy (6 s each). A response counts
+// only if it is CSV, not an HTML sign-in or error page.
 const fetchCSV = async (source) => {
   const urls = buildURLs(source);
 
-  // Attempt 1: Direct fetch (fast, no proxy overhead)
   for (const url of urls) {
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8000); // 8s timeout
+      const timeout = setTimeout(() => controller.abort(), 8000);
       const resp = await fetch(url, { signal: controller.signal });
       clearTimeout(timeout);
       if (resp.ok) {
@@ -54,17 +41,16 @@ const fetchCSV = async (source) => {
         if (text && text.length > 50 && !text.includes('<html')) return text;
       }
     } catch {
-      // CORS or timeout — expected, try next
+      // Blocked or timed out: try the next one.
     }
   }
 
-  // Attempt 2: Via CORS proxies — single attempt per proxy, short timeout
   for (const proxyFn of CORS_PROXIES) {
     for (const url of urls) {
       try {
         const proxyUrl = proxyFn(url);
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 6000); // 6s timeout
+        const timeout = setTimeout(() => controller.abort(), 6000);
         const resp = await fetch(proxyUrl, { signal: controller.signal });
         clearTimeout(timeout);
         if (resp.ok) {
@@ -72,7 +58,7 @@ const fetchCSV = async (source) => {
           if (text && text.length > 50 && !text.includes('<html')) return text;
         }
       } catch {
-        // Next proxy
+        // Try the next proxy.
       }
     }
   }
@@ -80,12 +66,9 @@ const fetchCSV = async (source) => {
   throw new Error('All fetch strategies failed');
 };
 
-// ===========================================================================
-// Cache
-// ===========================================================================
 const CACHE_KEY = 'betcast_data_cache';
 const CACHE_TS_KEY = 'betcast_data_cache_ts';
-const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+const CACHE_TTL = 5 * 60 * 1000;
 const inFlightFreshDataPromises = new Map();
 
 const scopedCacheKey = (baseKey, sourceId = DEFAULT_DATA_SOURCE_ID) => `${baseKey}_${sourceId}`;
@@ -140,9 +123,6 @@ export const clearCache = (sourceId = DEFAULT_DATA_SOURCE_ID) => {
   } catch {}
 };
 
-// ===========================================================================
-// Page-start prefetch
-// ===========================================================================
 // The entry bundle starts the download before the lazy dashboard chunk arrives. The dashboard's
 // first load takes the prefetched promise over even if it has already settled, so one page load
 // makes one attempt, whether it succeeded, fell back to sample data or failed.
@@ -164,17 +144,14 @@ const takeFreshData = (sourceId) => {
   return prefetched;
 };
 
-// ===========================================================================
-// Main fetch function
-// ===========================================================================
+// Returns cached rows when they are under five minutes old. Older rows are returned at once and
+// replaced in the background through onBackgroundUpdate.
 export const fetchBettingData = async (onBackgroundUpdate, sourceId = DEFAULT_DATA_SOURCE_ID) => {
   const source = resolveDataSource(sourceId);
   const cached = readCache(source.id);
 
-  // Fresh cache — instant return
   if (cached && !cached.isStale) return cached.data;
 
-  // Stale cache — return immediately, refresh in background
   if (cached && cached.isStale) {
     takeFreshData(source.id).then((d) => {
       if (d && onBackgroundUpdate) onBackgroundUpdate(d);
@@ -182,7 +159,6 @@ export const fetchBettingData = async (onBackgroundUpdate, sourceId = DEFAULT_DA
     return cached.data;
   }
 
-  // No cache — must fetch
   return takeFreshData(source.id);
 };
 
@@ -197,7 +173,6 @@ const fetchFreshData = async (sourceId = DEFAULT_DATA_SOURCE_ID) => {
 
       if (!data.length) throw new Error('No real bets found after filtering');
 
-      // Cache
       const rows = writeCache(data, source.id);
 
       if (process.env.NODE_ENV === 'development') {
@@ -220,9 +195,7 @@ const fetchFreshData = async (sourceId = DEFAULT_DATA_SOURCE_ID) => {
   return inFlightFreshDataPromise;
 };
 
-// ===========================================================================
-// Sample data fallback
-// ===========================================================================
+// Shown only for the current season when the sheet cannot be loaded.
 export const generateSampleData = () => {
   const data = []; let budget = 100;
   const betTypes = ['Single', 'Over/Under', 'Handicap', 'BTTS', '1X2'];
@@ -249,9 +222,6 @@ export const generateSampleData = () => {
   return data;
 };
 
-// ===========================================================================
-// Statistics (unchanged — all previous exports preserved)
-// ===========================================================================
 // Odds bands shared by the profit, expected-value and Kelly analyses
 const ODDS_RANGES = [
   { min: 1.0, max: 1.5, label: '1.00-1.50' }, { min: 1.5, max: 2.0, label: '1.50-2.00' },
