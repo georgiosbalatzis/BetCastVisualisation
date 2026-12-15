@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Storage | `localStorage`, key **`f1stories-theme`** (shared by f1stories.gr, Telemetry, Ghost Car, BetCast). Not namespaced by app or path |
+| Storage | `localStorage`, key **`f1stories-theme`** (shared by f1-stories.gr, Telemetry, Ghost Car, BetCast). Not namespaced by app or path |
 | Preferences | `light`, `dark`, `auto` (follow the OS `prefers-color-scheme`) |
-| Anything else / absent | `auto`, BetCast's default before the migration and kept. An unusable stored value is left in place |
+| Anything else / absent | `auto`. An unusable stored value is left in place |
 | Written | Only on an explicit choice in the UI. Never on load, never from `?theme=` |
 | Old BetCast key | `betcast_theme`, migrated and removed on load (below). Never written |
 
@@ -21,11 +21,11 @@ The **preference** (`light` / `dark` / `auto`) is what is stored. The **resolved
 3. `betcast_theme` = `light` / `dark` / `auto` (only reachable when the migration write failed).
 4. Otherwise `auto`.
 
-`auto` resolves with `window.matchMedia('(prefers-color-scheme: dark)')`, or dark if `matchMedia` is unavailable (unchanged). While the page is open, React follows live OS changes when the preference is `auto`. Explicit `light` / `dark` ignore them.
+`auto` resolves with `window.matchMedia('(prefers-color-scheme: dark)')`, or dark if `matchMedia` is unavailable. While the page is open, React follows live OS changes when the preference is `auto`. Explicit `light` / `dark` ignore them.
 
 ## Theme control
 
-The masthead button switches to the opposite of the resolved theme and stores that explicit `light` or `dark` choice, also from `auto`. The UI has no `auto` option, as before. `setMode('auto')` in the theme context stores `auto` but nothing in the UI calls it. Each successful write also removes `betcast_theme`.
+The masthead button switches to the opposite of the resolved theme and stores that explicit `light` or `dark` choice, also from `auto`. The UI has no `auto` option. `setMode('auto')` in the theme context stores `auto` but nothing in the UI calls it. Each successful write also removes `betcast_theme`.
 
 ## Migrating `betcast_theme`
 
@@ -40,13 +40,15 @@ Keep the fallback for several releases, because readers who have not opened BetC
 
 ## Not supported
 
-- No `storage`-event sync between open tabs. Other tabs pick up the choice on reload, matching f1stories.gr, Telemetry and Ghost Car.
-- `<meta name="theme-color">` is static (`#111113`) and does not follow the theme. This is unchanged.
+- No `storage`-event sync between open tabs. Other tabs pick up the choice on reload, matching f1-stories.gr, Telemetry and Ghost Car.
+- `<meta name="theme-color">` is static (`#111113`) and does not follow the theme.
 
 Storage failures (blocked storage, `SecurityError`, quota) are swallowed. The page renders `auto`, or `?theme=`.
 
-## Origins: same contract, partly shared state
+## Origins
 
-`localStorage` is per origin, not per path. BetCast (`https://georgiosbalatzis.github.io/BetCastVisualisation/`), Ghost Car and Telemetry share the `georgiosbalatzis.github.io` origin, so they read and write the same `f1stories-theme` value. A choice made in one applies to the others on their next load. Ghost Car and Telemetry resolve a stored `auto` from the OS at load and leave it in place.
+`localStorage` is per origin, not per path. BetCast is served from `https://f1-stories.gr/betcast/`, so it shares `f1stories-theme` with the rest of f1-stories.gr: a choice made on any page applies to the others on their next load.
 
-`https://f1stories.gr` is a different origin. **A theme chosen there is not visible to BetCast**, even with the same key. Sharing it fully needs the apps served under one origin (e.g. `f1stories.gr/...`), which then works with no code change, or another deliberate architecture. There is no cross-origin workaround here: no iframes, cookies, query propagation or remote storage.
+## Article embeds
+
+An article embed with `theme=host` takes its theme from the article (see the README's embedding section). That theme is kept in memory only; it is never written to storage.

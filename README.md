@@ -1,134 +1,46 @@
-# BetCast Visualization
+# BetCast
 
-## Setup
+[BetCast](https://f1-stories.gr/betcast/) follows the F1 Stories bets through the season: every selection, every week, with the running budget and return on stake.
 
-`main` contains the React / Create React App source. Install the locked dependencies
-with `npm ci`, then run `npm start` for local development.
+[![BetCast showing this season's budget, ROI and win rate](docs/screenshots/dashboard.jpg)](https://f1-stories.gr/betcast/)
 
-Run `npm test -- --watchAll=false` for a non-interactive test run and
-`npm run build` for a production build. CRA also checks source lint during the build;
-there is no separate lint script.
+The bets live in a public Google Sheet, one for this season and one for last. BetCast reads the sheet in the browser, checks it again every three minutes, and offers thirteen views of it: budget over time, weekly profit and ROI, win rate, odds, expected value, Kelly stakes, stake size, a week-against-week comparison and the full table, which you can download as CSV.
 
-## Publishing to GitHub Pages
+The season, week range and view are kept in the address, so a link opens on the same analysis. For example, [last season's ROI from week 5 to week 12](https://f1-stories.gr/betcast/?viz=weeklyROI&season=lastYear&from=5&to=12).
 
-Run `npm run deploy` only when you intend to publish. It publishes to the `gh-pages`
-branch what [`pages-mode.json`](pages-mode.json) asks for; GitHub Pages serves that
-branch from `/`. Publishing requires Git credentials with repository write access.
+## Run locally
 
-- `"app"` (current): `npm run build`, then `gh-pages -d build`, as before.
-- `"legacy-redirects"`: `npm run build:legacy-redirects` builds the f1-stories.gr
-  version, then [`scripts/legacy-redirects.mjs`](scripts/legacy-redirects.mjs)
-  replaces its page with one that sends readers to `https://f1-stories.gr/betcast/`
-  with the query string and hash, and links it as canonical; other old paths are
-  handled by `404.html`. Images and other files stay at their old URLs.
-  `gh-pages -t -d build-legacy` publishes it.
+```sh
+npm ci
+npm start
+```
 
-The app is published at `https://f1-stories.gr/betcast/`. GitHub Pages cannot send
-HTTP 301s; these are client-side redirects. Without JavaScript a meta refresh goes to
-the same page without the query and hash, and the page shows the link.
+`npm test -- --watchAll=false` runs the Jest suites and `npm run test:scripts` the Node tests for the build scripts. `npm run build` makes a standalone production build in `build/`; Create React App also lints the source during the build.
 
-To publish the redirects: check that `https://f1-stories.gr/betcast/` is live, set
-`"mode": "legacy-redirects"` in a reviewed PR, merge, then run `npm run deploy` from
-the merged `main`. Rollback: set `"mode": "app"`, merge, `npm run deploy`. Roll this
-back **before** rolling f1-stories.gr back to a release without the tools: that
-release's `/betcast/` page points to github.io, and with the redirect live here
-readers would be sent back and forth.
+## Publishing
 
-Keep application source in `src/` and public source assets in `public/`.
-Do not commit `build/`, copied build output at the repository root, or local audit
-captures. Do not manually edit the generated `gh-pages` branch.
+f1-stories.gr builds BetCast from a pinned commit of this repository with `npm run build:f1stories`, which serves it from `/betcast/`. To release a change, merge it here, then update the `betcast` entry in the F1 Stories [`config/ecosystem-sources.json`](https://github.com/georgiosbalatzis/f1StoriesPage/blob/main/config/ecosystem-sources.json).
 
-Design constraints and optional browser audit tools are documented in
-[docs/visual-design.md](docs/visual-design.md).
+The old github.io address now only forwards readers. [`pages-mode.json`](pages-mode.json) is set to `legacy-redirects`, so `npm run deploy` publishes [pages](scripts/legacy-redirects.mjs) that send each old URL, with its query and hash, to the same page on f1-stories.gr. GitHub Pages cannot send HTTP redirects, so these are client-side redirects with a canonical link. Setting the mode back to `app` publishes the standalone app there again. Do that before rolling f1-stories.gr back to a release without BetCast, or readers will be sent back and forth.
 
 ## Embedding
 
-The dashboard supports a full dashboard embed and an opt-in article presentation. Both keep the selected view and fixed filters in the URL.
-
-- Add `?embed=1` to keep the legacy embedded dashboard, including its existing controls.
-- Add `?embed=1&presentation=article` for a compact article block with one selected view, its fixed season/week scope, freshness state, and a link to the matching full app.
-- Existing deep-link params such as `viz`, `from`, `to`, `week`, `cmpA`, and `cmpB` are preserved in embed URLs.
-- Embed snippets copied from article presentation retain `presentation=article`; full-app share links remove embed-only parameters.
-- The app posts `{ type: 'betcast:resize', height }` to the parent window so a host page can resize the iframe dynamically.
-
-Example:
+Add `?embed=1` to any BetCast URL to embed the dashboard without the site header and footer. Add `presentation=article` as well for the compact block used in F1 Stories articles: one view, its fixed season and weeks, when the data was last updated, and a link to the full analysis.
 
 ```html
 <iframe
-  src="https://georgiosbalatzis.github.io/BetCastVisualisation/?embed=1&presentation=article&viz=budget"
-  title="BetCast F1Stories"
+  src="https://f1-stories.gr/betcast/?embed=1&presentation=article&viz=budget"
+  title="BetCast F1 Stories"
   loading="lazy"
   style="width:100%;min-height:960px;border:0;"
 ></iframe>
 ```
 
-# Getting Started with Create React App
+An embedded page sends `{ type: 'betcast:resize', height }` to its parent whenever its height changes. Pages on f1-stories.gr can also post `{ type: 'betcast:measure' }` to ask for the height again, and, with `theme=host`, `{ type: 'betcast:theme', theme: 'light' | 'dark' }` to match the article's theme. BetCast ignores these messages from any other origin.
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+Articles that only show a list of bets use a static table instead of an iframe; see [article table snapshots](docs/article-table-export.md).
 
-## Available Scripts
+## More
 
-In the project directory, you can run:
-
-### `npm start`
-
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
-
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
-
-### `npm test`
-
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
-
-### `npm run build`
-
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
-
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
-
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
-
-### `npm run eject`
-
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
-
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
-
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
-
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+- [Visual conventions](docs/visual-design.md) and [design tokens](docs/design-tokens.md)
+- [Theme storage](docs/theme.md), shared with the rest of F1 Stories
